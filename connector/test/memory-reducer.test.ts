@@ -29,6 +29,9 @@ function ev(type: EventType, over: Partial<AgentEvent> = {}): AgentEvent {
     task_cancelled: { reason: "not needed" },
     handoff_logged: { summary: "spec written" },
     decision_logged: { decision: "plain D1 tables", why: "no new dependency" },
+    memory_remembered: { text: "Prefers mornings for calls", kind: "preference" },
+    memory_corrected: { memory_id: "m-1", text: "Prefers afternoons for calls", reason: "he said so" },
+    memory_forgotten: { memory_id: "m-1", reason: "no longer true" },
   };
   return {
     id: `e${n}`,
