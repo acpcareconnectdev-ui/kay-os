@@ -9,9 +9,14 @@ Coding sessions hand off to each other through `context-v/handoffs/`:
 1. **At the start**, a SessionStart hook in `.claude/settings.json` runs
    `scripts/latest-handoff.sh`, which prints the newest handoff into the new
    Claude Code session's context. Other agents read that file themselves.
+   It also asks Claude to call the `kay-os` connector's `get_state`; after
+   `/clear` or compaction an `mcp_tool` hook calls it directly.
 2. **Before finishing**, run `/kay-handoff [title]` (`.claude/commands/kay-handoff.md`).
-   It writes `YYYY-MM-DD_NN-Title.md` from `TEMPLATE.md`, adds it to the
-   folder's `index.md`, and leaves it uncommitted for review.
+   It writes `YYYY-MM-DD_NN-Title.md` from `TEMPLATE.md`, adds it to the index,
+   logs it to the connector as `handoff_logged` (the file alone if that fails),
+   and leaves the file uncommitted for review.
+
+Tests: `python3 -m unittest scripts/test_session_hooks.py`
 
 ## Mail
 
@@ -186,6 +191,7 @@ tokens stay in Claude Code's own storage, never in the repo).
 | `kaymail` | The local archive: search, read, attachments, draft replies (above) | This machine, `python3 mail/kaymcp.py` |
 | `vimcal` | Calendars across the eight accounts Vimcal sees: events with attendees, free time, booking links; creates events when asked | `https://mcp.vimcal.com/mcp`, Vimcal sign-in |
 | `superhuman` | Live mail in every mailbox linked to it: search, threads, drafts, sending, calendar | `https://mcp.mail.superhuman.com/mcp`, Superhuman sign-in. It links **one mailbox at a time**: add each through its `add_account` tool (a link to sign in as that account) |
+| `kay-os` | The connector at `https://mcp.kay-os.lol/mcp`: the cloud archive and calendars, plus the shared agent memory (tasks, handoffs, decisions, memories) | Cloudflare, id.didi.sh sign-in |
 | `macos-mcp` | Control of the Mac: Accessibility clicks and typing, screenshots and OCR, shell, clipboard, Spotlight; optional Calendar, Reminders, Contacts, Shortcuts, Safari, iPhone Mirroring | **Mac only**, through `scripts/mcp-macos.sh` |
 
 Every one of these follows `AGENTS.md`: reading is free, and anything that
