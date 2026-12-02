@@ -9,9 +9,15 @@ export const TASK_EVENT_TYPES = [
   "task_completed",
   "task_cancelled",
 ] as const;
-export const EVENT_TYPES = [...TASK_EVENT_TYPES, "handoff_logged", "decision_logged"] as const;
+export const MEMORY_EVENT_TYPES = ["memory_remembered", "memory_corrected", "memory_forgotten"] as const;
+export const EVENT_TYPES = [...TASK_EVENT_TYPES, "handoff_logged", "decision_logged", ...MEMORY_EVENT_TYPES] as const;
 
 export type TaskEventType = (typeof TASK_EVENT_TYPES)[number];
+export type MemoryEventType = (typeof MEMORY_EVENT_TYPES)[number];
+
+/** What a long-term memory is about (Agent-Workspace spec, part 3). */
+export const MEMORY_KINDS = ["person", "commitment", "preference", "decision_rule", "note"] as const;
+export type MemoryKind = (typeof MEMORY_KINDS)[number];
 export type EventType = (typeof EVENT_TYPES)[number];
 
 export const TASK_STATES = ["open", "claimed", "blocked", "done", "cancelled"] as const;
@@ -31,6 +37,9 @@ export const REQUIRED_PAYLOAD: Readonly<Record<EventType, readonly string[]>> = 
   task_cancelled: ["reason"],
   handoff_logged: ["summary"],
   decision_logged: ["decision", "why"],
+  memory_remembered: ["text", "kind"],
+  memory_corrected: ["memory_id", "text", "reason"],
+  memory_forgotten: ["memory_id", "reason"],
 };
 
 export const MAX_PAYLOAD_CHARS = 32 * 1024;
@@ -98,12 +107,27 @@ export interface Handoff {
   untrusted: boolean;
 }
 
+/** A long-term memory. Never edited: a correction is a new memory, and the old one points at it. */
+export interface Memory {
+  id: string; // the id of the event that created it
+  kind: MemoryKind;
+  text: string; // whitespace-normalized
+  sources: Source[];
+  agent: string;
+  created_at: string;
+  confirmed_at: string; // remembering the same text again confirms it
+  untrusted: boolean;
+  supersedes: string | null; // the memory this one corrects
+  superseded_by: string | null; // the event that corrected or forgot it; null while current
+}
+
 /** Everything the log means, derived by replay. Treat as immutable: the reducer returns new objects. */
 export interface MemoryState {
   seen: Readonly<Record<string, string>>; // accepted event id -> fingerprint of what was sent
   tasks: Readonly<Record<string, Task>>;
   decisions: Readonly<Record<string, Decision>>;
   handoffs: readonly Handoff[];
+  memories: Readonly<Record<string, Memory>>;
   last_seq: number; // highest server seq applied, 0 if none carried one
 }
 
@@ -121,7 +145,8 @@ export type RejectReason =
   | "blocked" // task is blocked: release it first
   | "final" // task is done or cancelled
   | "no_decision" // supersedes an unknown decision
-  | "superseded"; // supersedes a decision already superseded
+  | "superseded" // supersedes a decision or memory already superseded
+  | "no_memory"; // corrects or forgets an unknown memory
 
 export type ApplyResult =
   | { ok: true; state: MemoryState; duplicate?: true }
@@ -132,5 +157,6 @@ export const EMPTY_STATE: MemoryState = Object.freeze({
   tasks: Object.freeze({}),
   decisions: Object.freeze({}),
   handoffs: Object.freeze([]) as readonly Handoff[],
+  memories: Object.freeze({}),
   last_seq: 0,
 });

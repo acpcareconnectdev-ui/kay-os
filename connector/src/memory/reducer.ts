@@ -7,6 +7,9 @@ import {
   type ApplyResult,
   type Decision,
   EMPTY_STATE,
+  type Memory,
+  MEMORY_KINDS,
+  type MemoryKind,
   EVENT_TYPES,
   FINAL_STATES,
   MAX_PAYLOAD_CHARS,
@@ -74,6 +77,9 @@ export function validate(e: AgentEvent): Rejection | null {
   }
   for (const field of REQUIRED_PAYLOAD[e.type]) {
     if (!nonEmpty(e.payload[field])) return reject("missing_field", `${e.type} needs payload.${field}`);
+  }
+  if (e.type === "memory_remembered" && !(MEMORY_KINDS as readonly string[]).includes(e.payload.kind as string)) {
+    return reject("invalid_event", `kind must be one of ${MEMORY_KINDS.join(", ")}`);
   }
   return null;
 }
@@ -175,6 +181,12 @@ export function applyEvent(state: MemoryState, e: AgentEvent): ApplyResult {
   // handoff_logged and decision_logged never change a task, but a task_id must name one.
   if (e.task_id !== null && !state.tasks[e.task_id]) return reject("no_task", `no task ${e.task_id}`);
 
+  if (e.type === "memory_remembered" || e.type === "memory_corrected" || e.type === "memory_forgotten") {
+    const r = applyMemory(state, e, untrusted);
+    if ("reason" in r) return r;
+    return { ok: true, state: { ...base, memories: r.memories } };
+  }
+
   if (e.type === "handoff_logged") {
     const handoff = { id: e.id, task_id: e.task_id, agent: e.agent, session: e.session, at: e.at, untrusted };
     return { ok: true, state: { ...base, handoffs: [...state.handoffs, handoff] } };
@@ -203,6 +215,50 @@ export function applyEvent(state: MemoryState, e: AgentEvent): ApplyResult {
     superseded_by: null,
   };
   return { ok: true, state: { ...base, decisions } };
+}
+
+/** Memory text compared and stored with whitespace collapsed, so "a  b" and "a b" are one memory. */
+export const normalizeText = (text: string) => text.replace(/\s+/g, " ").trim();
+
+/** The current memory with this kind and text, if any: remembering it again confirms it. */
+export const findCurrent = (memories: Readonly<Record<string, Memory>>, kind: string, text: string) =>
+  Object.values(memories).find((m) => m.superseded_by === null && m.kind === kind && m.text === text);
+
+function applyMemory(state: MemoryState, e: AgentEvent, untrusted: boolean): { memories: Record<string, Memory> } | Rejection {
+  const memories: Record<string, Memory> = { ...state.memories };
+  const fresh = (kind: MemoryKind, supersedes: string | null): Memory => ({
+    id: e.id,
+    kind,
+    text: normalizeText(e.payload.text as string),
+    sources: e.sources,
+    agent: e.agent,
+    created_at: e.at,
+    confirmed_at: e.at,
+    untrusted,
+    supersedes,
+    superseded_by: null,
+  });
+
+  if (e.type === "memory_remembered") {
+    const same = findCurrent(state.memories, e.payload.kind as string, normalizeText(e.payload.text as string));
+    if (same) {
+      // Said again: confirmed, not duplicated. An untrusted repeat can't make a trusted memory untrusted, or the reverse.
+      memories[same.id] = { ...same, confirmed_at: e.at > same.confirmed_at ? e.at : same.confirmed_at };
+      return { memories };
+    }
+    memories[e.id] = fresh(e.payload.kind as MemoryKind, null);
+    return { memories };
+  }
+
+  const targetId = e.payload.memory_id as string;
+  const target = state.memories[targetId];
+  if (!target) return reject("no_memory", `no memory ${targetId}`);
+  if (target.superseded_by !== null) {
+    return reject("superseded", `memory ${targetId} was already superseded by ${target.superseded_by}`);
+  }
+  memories[targetId] = { ...target, superseded_by: e.id };
+  if (e.type === "memory_corrected") memories[e.id] = fresh(target.kind, targetId);
+  return { memories };
 }
 
 export interface ReplayResult {

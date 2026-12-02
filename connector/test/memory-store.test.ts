@@ -19,6 +19,9 @@ function ev(type: EventType, over: Partial<AgentEvent> = {}): AgentEvent {
     task_cancelled: { reason: "not needed" },
     handoff_logged: { summary: "store written" },
     decision_logged: { decision: "plain D1 tables", why: "no new dependency" },
+    memory_remembered: { text: "Prefers mornings for calls", kind: "preference" },
+    memory_corrected: { memory_id: "m-1", text: "Prefers afternoons for calls", reason: "he said so" },
+    memory_forgotten: { memory_id: "m-1", reason: "no longer true" },
   };
   return {
     id: `ev-${n}`,
@@ -172,7 +175,7 @@ test("rebuildFromEvents reproduces the tasks table exactly, and agrees with repl
   await db.prepare("UPDATE tasks SET state = 'open', holder = NULL").run(); // a damaged cache
   await db.prepare("DELETE FROM tasks WHERE id = 'task-3'").run();
   const r = await rebuildFromEvents(db);
-  assert.deepEqual(r, { events: 9, tasks: 3, rejected: [] });
+  assert.deepEqual(r, { events: 9, tasks: 3, memories: 0, rejected: [] });
   assert.deepEqual((await db.prepare("SELECT * FROM tasks ORDER BY id").all()).results, current);
 
   const replayed = replay(await allEvents(db)).state.tasks;

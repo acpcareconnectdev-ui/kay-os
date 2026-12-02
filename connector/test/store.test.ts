@@ -40,10 +40,11 @@ test("every statement in the connector's source that touches the index is a SELE
       assert.doesNotMatch(text, /\bOR\s+REPLACE\b|ON CONFLICT/i);
       assert.match(text, /VALUES \('google', /);
     } else if (file === "memory-store.ts") {
-      // Agent memory, its own database (MEM): appends to the event log and rewrites the tasks
-      // table replay derives from it. Never an index table, and never an UPDATE or DELETE of events.
+      // Agent memory, its own database (MEM): appends to the event log and rewrites the tasks and
+      // memories tables replay derives from it. Never an index table, and never an UPDATE or DELETE of events.
       assert.deepEqual(text.match(/\b(?:INSERT(?: OR REPLACE)? INTO|DELETE FROM|UPDATE) \w+/g), [
-        "INSERT INTO events", "INSERT OR REPLACE INTO tasks", "DELETE FROM tasks",
+        "INSERT INTO events", "INSERT OR REPLACE INTO tasks", "INSERT OR REPLACE INTO memories", "INSERT INTO memories_fts",
+        "DELETE FROM tasks", "DELETE FROM memories", "DELETE FROM memories_fts",
       ], file);
     } else assert.deepEqual(writes, [], file);
   }

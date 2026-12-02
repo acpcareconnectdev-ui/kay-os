@@ -7,6 +7,9 @@ import {
   type AgentEvent,
   type Decision,
   EMPTY_STATE,
+  type Memory,
+  type MemoryKind,
+  MEMORY_EVENT_TYPES,
   type MemoryState,
   type RejectReason,
   type Task,
@@ -14,7 +17,7 @@ import {
   TASK_EVENT_TYPES,
   TASK_STATES,
 } from "./memory/events.ts";
-import { applyEvent, fingerprint, isUntrusted, replay, validate } from "./memory/reducer.ts";
+import { applyEvent, fingerprint, isUntrusted, normalizeText, replay, validate } from "./memory/reducer.ts";
 
 export interface StoredEvent {
   seq: number;
@@ -24,12 +27,13 @@ export interface StoredEvent {
 }
 
 export type AppendResult =
-  | { ok: true; event: StoredEvent; task: Task | null; duplicate?: true }
+  | { ok: true; event: StoredEvent; task: Task | null; memory?: Memory | null; duplicate?: true }
   | { ok: false; reason: RejectReason | "busy"; detail: string; task?: Task };
 
 type Row = Record<string, unknown>;
 
 const isTaskEvent = (type: string) => (TASK_EVENT_TYPES as readonly string[]).includes(type);
+const isMemoryEvent = (type: string) => (MEMORY_EVENT_TYPES as readonly string[]).includes(type);
 const str = (v: unknown): string | null => (typeof v === "string" && v !== "" ? v : null);
 const nowIso = () => new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
 
@@ -48,6 +52,21 @@ function rowToTask(r: Row): Task {
     superseded_by: str(r.superseded_by),
     blocked_reason: str(r.blocked_reason),
     waiting_on: str(r.waiting_on),
+  };
+}
+
+export function rowToMemory(r: Row): Memory {
+  return {
+    id: r.id as string,
+    kind: r.kind as MemoryKind,
+    text: r.text as string,
+    sources: JSON.parse(r.sources as string) as Memory["sources"],
+    agent: r.agent as string,
+    created_at: r.created_at as string,
+    confirmed_at: r.confirmed_at as string,
+    untrusted: Boolean(r.untrusted),
+    supersedes: str(r.supersedes),
+    superseded_by: str(r.superseded_by),
   };
 }
 
@@ -109,7 +128,18 @@ async function stateFor(db: Db, e: AgentEvent): Promise<MemoryState> {
       decisions[supersedes] = rowToDecision(row, by?.id ?? null);
     }
   }
-  return { ...EMPTY_STATE, seen, tasks, decisions, last_seq: max?.m ?? 0 };
+  const memories: Record<string, Memory> = {};
+  if (e.type === "memory_remembered" && typeof e.payload.text === "string") {
+    const same = await db.prepare("SELECT * FROM memories WHERE kind = ? AND text = ? AND superseded_by IS NULL LIMIT 1")
+      .bind(e.payload.kind, normalizeText(e.payload.text)).first<Row>();
+    if (same) memories[same.id as string] = rowToMemory(same);
+  }
+  const target = isMemoryEvent(e.type) ? str(e.payload.memory_id) : null;
+  if (target) {
+    const row = await db.prepare("SELECT * FROM memories WHERE id = ?").bind(target).first<Row>();
+    if (row) memories[target] = rowToMemory(row);
+  }
+  return { ...EMPTY_STATE, seen, tasks, decisions, memories, last_seq: max?.m ?? 0 };
 }
 
 function insertEvent(db: Db, e: AgentEvent, seq: number, recordedAt: string): DbStatement {
@@ -126,6 +156,28 @@ function upsertTask(db: Db, t: Task): DbStatement {
       untrusted, reopens, superseded_by, blocked_reason, waiting_on) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
     .bind(t.id, t.state, t.holder, t.title, t.created_by, t.created_at, t.updated_at, t.last_event_id,
       t.untrusted ? 1 : 0, t.reopens, t.superseded_by, t.blocked_reason, t.waiting_on);
+}
+
+function upsertMemory(db: Db, m: Memory): DbStatement {
+  return db
+    .prepare(`INSERT OR REPLACE INTO memories (id, kind, text, sources, agent, created_at, confirmed_at, untrusted,
+      supersedes, superseded_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .bind(m.id, m.kind, m.text, JSON.stringify(m.sources), m.agent, m.created_at, m.confirmed_at, m.untrusted ? 1 : 0,
+      m.supersedes, m.superseded_by);
+}
+
+const indexMemory = (db: Db, m: Memory): DbStatement =>
+  db.prepare("INSERT INTO memories_fts (text, memory_id) VALUES (?, ?)").bind(m.text, m.id);
+
+/** The memory rows an event changed (new, confirmed, or superseded), and FTS rows for new ones. */
+function memoryWrites(db: Db, before: MemoryState, after: MemoryState): DbStatement[] {
+  const out: DbStatement[] = [];
+  for (const [id, m] of Object.entries(after.memories)) {
+    if (before.memories[id] === m) continue;
+    out.push(upsertMemory(db, m));
+    if (!before.memories[id]) out.push(indexMemory(db, m));
+  }
+  return out;
 }
 
 /**
@@ -147,24 +199,31 @@ export async function appendEvent(db: Db, sent: AgentEvent, now: () => string = 
     if (r.duplicate) {
       const row = await db.prepare("SELECT seq, id, recorded_at, untrusted, task_id FROM events WHERE id = ?").bind(e.id).first<Row>();
       const task = row?.task_id ? await db.prepare("SELECT * FROM tasks WHERE id = ?").bind(row.task_id).first<Row>() : null;
+      const memory = isMemoryEvent(e.type) ? await db.prepare("SELECT * FROM memories WHERE id = ?").bind(e.id).first<Row>() : null;
       return {
         ok: true,
         duplicate: true,
         event: { seq: row?.seq as number, id: e.id, recorded_at: row?.recorded_at as string, untrusted: Boolean(row?.untrusted) },
         task: task ? rowToTask(task) : null,
+        ...(isMemoryEvent(e.type) ? { memory: memory ? rowToMemory(memory) : null } : {}),
       };
     }
     const recordedAt = now();
     const task = isTaskEvent(e.type) ? r.state.tasks[e.task_id as string] : null;
     const statements = [insertEvent(db, e, seq, recordedAt)];
     if (task) statements.push(upsertTask(db, task));
+    if (isMemoryEvent(e.type)) statements.push(...memoryWrites(db, state, r.state));
     try {
       await db.batch(statements);
     } catch (err) {
       if (/UNIQUE|PRIMARY KEY|constraint/i.test(String(err))) continue; // another append took this seq or id
       throw err;
     }
-    return { ok: true, event: { seq, id: e.id, recorded_at: recordedAt, untrusted: isUntrusted(e) }, task };
+    const event = { seq, id: e.id, recorded_at: recordedAt, untrusted: isUntrusted(e) };
+    if (!isMemoryEvent(e.type)) return { ok: true, event, task };
+    // The memory this event made or confirmed (a forget makes none current).
+    const memory = Object.values(r.state.memories).find((m) => state.memories[m.id] !== m && m.superseded_by === null) ?? null;
+    return { ok: true, event, task, memory };
   }
   return { ok: false, reason: "busy", detail: "the log kept changing underneath this append; try again" };
 }
@@ -251,10 +310,41 @@ export async function allEvents(db: Db): Promise<AgentEvent[]> {
  * event the rules reject is reported, never dropped from the log. (Memories join this in the
  * remember/recall step.)
  */
-export async function rebuildFromEvents(db: Db): Promise<{ events: number; tasks: number; rejected: { id: string; reason: string }[] }> {
+export async function rebuildFromEvents(db: Db): Promise<{ events: number; tasks: number; memories: number; rejected: { id: string; reason: string }[] }> {
   const events = await allEvents(db);
   const { state, rejected } = replay(events);
   const tasks = Object.values(state.tasks);
-  await db.batch([db.prepare("DELETE FROM tasks"), ...tasks.map((t) => upsertTask(db, t))]);
-  return { events: events.length, tasks: tasks.length, rejected: rejected.map(({ id, reason }) => ({ id, reason })) };
+  const memories = Object.values(state.memories);
+  await db.batch([
+    db.prepare("DELETE FROM tasks"),
+    ...tasks.map((t) => upsertTask(db, t)),
+    db.prepare("DELETE FROM memories"),
+    db.prepare("DELETE FROM memories_fts"),
+    ...memories.flatMap((m) => [upsertMemory(db, m), indexMemory(db, m)]),
+  ]);
+  return { events: events.length, tasks: tasks.length, memories: memories.length, rejected: rejected.map(({ id, reason }) => ({ id, reason })) };
+}
+
+export interface RecallFilters {
+  kind?: MemoryKind;
+  limit?: number;
+}
+
+/**
+ * Current memories (not corrected or forgotten), best keyword match first, then most recently
+ * confirmed. With no query, the most recently confirmed. Query syntax is FTS5's, as search_mail's.
+ */
+export async function recallMemories(db: Db, query: string | null, filters: RecallFilters = {}): Promise<Memory[]> {
+  const limit = Math.min(Math.max(filters.limit ?? 20, 1), 100);
+  const kind = filters.kind ? " AND m.kind = ?" : "";
+  const kindParam = filters.kind ? [filters.kind] : [];
+  // SEARCH BY MEANING: when embeddings exist, rank candidates here by keyword score and by meaning
+  // together (for example, reciprocal rank fusion), keeping the same filters. Keyword search only for now.
+  const sql = query
+    ? `SELECT m.* FROM memories_fts f JOIN memories m ON m.id = f.memory_id
+       WHERE memories_fts MATCH ? AND m.superseded_by IS NULL${kind}
+       ORDER BY bm25(memories_fts), m.confirmed_at DESC LIMIT ?`
+    : `SELECT m.* FROM memories m WHERE m.superseded_by IS NULL${kind} ORDER BY m.confirmed_at DESC LIMIT ?`;
+  const params = query ? [query, ...kindParam, limit] : [...kindParam, limit];
+  return (await db.prepare(sql).bind(...params).all<Row>()).results.map(rowToMemory);
 }
