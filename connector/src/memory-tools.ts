@@ -118,6 +118,10 @@ export const MEMORY_TOOLS = [
         holder: { type: "string" },
         task_id: { type: "string" },
         limit: { type: "integer", default: 50, maximum: 200 },
+        format: {
+          type: "string", enum: ["json", "session_start_hook"], default: "json",
+          description: "session_start_hook wraps the answer as Claude Code SessionStart hook output, for .claude/settings.json",
+        },
       },
     },
     annotations: { readOnlyHint: true },
@@ -225,7 +229,9 @@ function sourcesOf(args: Args): Source[] {
 const isoNow = (ctx: ToolContext) => new Date(ctx.nowSeconds * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
 
 function eventFrom(ctx: ToolContext, args: Args, type: EventType, taskId: string | null, payload: Record<string, unknown>, idArg = "id"): AgentEvent {
-  const fromEmail = args.from_email;
+  // Some clients send booleans as "true"/"false", as kaymcp.py's int() takes "5".
+  const raw = args.from_email;
+  const fromEmail = raw === "true" ? true : raw === "false" ? false : raw;
   if (fromEmail !== undefined && typeof fromEmail !== "boolean") throw new ToolError("from_email must be true or false");
   return {
     id: str(args, idArg) ?? crypto.randomUUID(),
@@ -287,7 +293,15 @@ function answer(r: AppendResult): string {
 async function logEvent(ctx: ToolContext, args: Args): Promise<string> {
   const type = str(args, "type");
   if (!type || !(EVENT_TYPES as readonly string[]).includes(type)) throw new ToolError(`type must be one of ${EVENT_TYPES.join(", ")}`);
-  const payload = args.payload;
+  // Some clients send a nested object as a JSON string; take it if it parses to an object.
+  let payload = args.payload;
+  if (typeof payload === "string") {
+    try {
+      payload = JSON.parse(payload);
+    } catch {
+      throw new ToolError("payload must be an object (or a JSON string of one)");
+    }
+  }
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new ToolError("payload must be an object");
   const db = memDb(ctx);
   return answer(await appendEvent(ctx, db, eventFrom(ctx, args, type as EventType, str(args, "task_id"), payload as Record<string, unknown>)));
@@ -324,6 +338,8 @@ async function completeTask(ctx: ToolContext, args: Args): Promise<string> {
 }
 
 async function getStateTool(ctx: ToolContext, args: Args): Promise<string> {
+  const format = str(args, "format") ?? "json";
+  if (format !== "json" && format !== "session_start_hook") throw new ToolError("format must be json or session_start_hook");
   const state = str(args, "state");
   if (state && !(TASK_STATES as readonly string[]).includes(state)) throw new ToolError(`state must be one of ${TASK_STATES.join(", ")}`);
   const db = memDb(ctx);
@@ -334,13 +350,19 @@ async function getStateTool(ctx: ToolContext, args: Args): Promise<string> {
     limit: int(args, "limit", 50) ?? 50,
   });
   const held: Record<string, unknown> = {};
-  return render({
+  const text = render({
     note: NOT_PERMISSION,
     tasks: view.tasks.map((t) => splitTask(t, held)),
     handoffs: view.handoffs.map((h) => splitItem(h, held)),
     decisions: view.decisions.map((d) => splitItem(d, held)),
     last_seq: view.last_seq,
   }, held);
+  if (format === "json") return text;
+  // Claude Code puts an mcp_tool hook's answer in the session's context only through this field
+  // (plain output is kept in the transcript, not shown to the model). Markers stay inside it.
+  return JSON.stringify({
+    hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: `kay-os agent memory (get_state):\n${text}` },
+  });
 }
 
 function kindOf(args: Args, required: boolean): MemoryKind | null {
