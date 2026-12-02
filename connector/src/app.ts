@@ -11,6 +11,7 @@ import { CalendarWriter } from "./calendar-write.ts";
 import { serveFile } from "./files.ts";
 import type { GoogleConfig } from "./google.ts";
 import { logCall, type LogEntry } from "./log.ts";
+import { MEMORY_TOOLS, MEMORY_TOOL_NAMES, memoryLogArgs } from "./memory-tools.ts";
 import { HANDLERS, TOOLS, ToolError } from "./tools.ts";
 import { ReadOnlyIndex, ReadOnlyMail, type ReadBucket } from "./store.ts";
 
@@ -38,6 +39,8 @@ export interface Deps {
   index: Db;
   mail: ReadBucket;
   log?: Db;
+  /** Agent memory (D1 kay-os-agent-memory). Unset: the memory tools aren't listed, and refuse if called. */
+  mem?: Db;
   auth: AuthConfig;
   jwks: JwksCache;
   fileLinkKey?: string;
@@ -105,10 +108,13 @@ async function callTool(deps: Deps, sub: string, params: Record<string, unknown>
     myAddresses: (deps.myAddresses ?? []).map((a) => a.toLowerCase()),
     google: deps.google,
     calendarWriter: new CalendarWriter(deps.index),
+    mem: deps.mem,
     logged: {} as Record<string, unknown>,
   };
   // What create_event made goes first, so the 2,000-character cut never takes it.
-  const logged = () => (Object.keys(ctx.logged).length ? { ...ctx.logged, ...args } : args);
+  // Memory calls carry text agents wrote (and maybe copied from email): only ids, types and states are logged.
+  const loggable = MEMORY_TOOL_NAMES.has(name) ? memoryLogArgs(args) : args;
+  const logged = () => (Object.keys(ctx.logged).length ? { ...ctx.logged, ...loggable } : loggable);
   try {
     const text = await HANDLERS[name](ctx, args);
     record(deps, { tool: name, args: logged(), ok: true, sub });
@@ -140,7 +146,7 @@ async function rpc(deps: Deps, sub: string, message: Record<string, unknown>) {
     } else if (method === "ping") {
       result = {};
     } else if (method === "tools/list") {
-      result = { tools: TOOLS };
+      result = { tools: deps.mem ? [...TOOLS, ...MEMORY_TOOLS] : TOOLS };
     } else if (method === "tools/call") {
       result = await callTool(deps, sub, params);
     } else {

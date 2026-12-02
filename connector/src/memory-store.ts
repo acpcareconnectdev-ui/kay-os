@@ -236,6 +236,11 @@ export async function getState(db: Db, filters: StateFilters = {}): Promise<Memo
   };
 }
 
+/** When an already-recorded event says it happened, so a retry with the same id can match it exactly. */
+export async function storedAt(db: Db, id: string): Promise<string | null> {
+  return (await db.prepare("SELECT at FROM events WHERE id = ?").bind(id).first<{ at: string }>())?.at ?? null;
+}
+
 /** Every event, in seq order. */
 export async function allEvents(db: Db): Promise<AgentEvent[]> {
   return (await db.prepare("SELECT * FROM events ORDER BY seq").all<Row>()).results.map(rowToEvent);
