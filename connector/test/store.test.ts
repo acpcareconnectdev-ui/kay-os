@@ -39,6 +39,12 @@ test("every statement in the connector's source that touches the index is a SELE
       assert.deepEqual(writes, ["INSERT INTO", "INSERT INTO", "INSERT INTO"]);
       assert.doesNotMatch(text, /\bOR\s+REPLACE\b|ON CONFLICT/i);
       assert.match(text, /VALUES \('google', /);
+    } else if (file === "memory-store.ts") {
+      // Agent memory, its own database (MEM): appends to the event log and rewrites the tasks
+      // table replay derives from it. Never an index table, and never an UPDATE or DELETE of events.
+      assert.deepEqual(text.match(/\b(?:INSERT(?: OR REPLACE)? INTO|DELETE FROM|UPDATE) \w+/g), [
+        "INSERT INTO events", "INSERT OR REPLACE INTO tasks", "DELETE FROM tasks",
+      ], file);
     } else assert.deepEqual(writes, [], file);
   }
   assert.deepEqual(Object.getOwnPropertyNames(CalendarWriter.prototype).sort(), ["constructor", "recordGoogleEvent"]);
