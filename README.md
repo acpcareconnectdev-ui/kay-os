@@ -2,6 +2,17 @@
 
 A personal assistant agent colony for ADHD/2ex allstars
 
+## Session handoffs
+
+Coding sessions hand off to each other through `context-v/handoffs/`:
+
+1. **At the start**, a SessionStart hook in `.claude/settings.json` runs
+   `scripts/latest-handoff.sh`, which prints the newest handoff into the new
+   Claude Code session's context. Other agents read that file themselves.
+2. **Before finishing**, run `/kay-handoff [title]` (`.claude/commands/kay-handoff.md`).
+   It writes `YYYY-MM-DD_NN-Title.md` from `TEMPLATE.md`, adds it to the
+   folder's `index.md`, and leaves it uncommitted for review.
+
 ## Mail
 
 `mail/kaymail.py` pulls every connected mailbox onto this disk, indexes it for

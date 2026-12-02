@@ -80,3 +80,11 @@ is read-only plus whatever jobs he asks for.
   bodies, or filenames.
 - Branch tiers, commit style, and context-v conventions follow the parent
   trees: `../AGENTS.md` and `../../AGENTS.md`.
+
+## Session handoffs
+
+Every coding session starts from the newest handoff in `context-v/handoffs/`
+(a SessionStart hook prints it; if it didn't, read it yourself) and ends by
+running `/kay-handoff`, which writes the next one from `TEMPLATE.md` and adds it
+to the folder's index. The rules above apply to handoffs too: no email
+contents, calendar details, or secrets in them.
