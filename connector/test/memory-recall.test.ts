@@ -175,7 +175,6 @@ test("argument errors and a bad query are clear tool errors", async () => {
   await err("remember", { kind: "note", agent: "claude-app" }, /text is required/);
   await err("remember", { text: "x", agent: "claude-app" }, /kind is required/);
   await err("remember", { text: "x", kind: "gossip", agent: "claude-app" }, /kind must be one of/);
-  await err("remember", { text: "x", kind: "note", agent: "michael" }, /reserved for Michael himself/);
   await err("correct_memory", { new_text: "x", reason: "y", agent: "claude-app" }, /id is required/);
   await err("correct_memory", { id: "m", reason: "y", agent: "claude-app" }, /new_text is required/);
   await err("forget_memory", { id: "m", agent: "claude-app" }, /reason is required/);

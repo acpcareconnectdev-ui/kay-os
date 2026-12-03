@@ -69,6 +69,19 @@ test("a rejected event is an answer, not a tool error: a second claimant learns 
   assert.equal(missing.reason, "no_task");
 });
 
+test("agent 'michael' can finish another agent's claim; another agent can't", async () => {
+  const c = await connector({ mem: true });
+  await c.call("create_task", { title: "Stuck", agent: "claude-code", task_id: "t-1" });
+  await c.call("claim_task", { task_id: "t-1", agent: "claude-code" });
+  const other = plain((await c.call("complete_task", { task_id: "t-1", agent: "claude-app", result: "x" })).text);
+  assert.equal(other.reason, "not_holder");
+  const done = plain((await c.call("complete_task", { task_id: "t-1", agent: " Michael ", result: "done by hand" })).text);
+  assert.equal(done.ok, true, JSON.stringify(done));
+  assert.equal((done.task as Json).state, "done");
+  const agents = (await c.mem!.prepare("SELECT agent FROM events ORDER BY seq").all<{ agent: string }>()).results.map((r) => r.agent);
+  assert.deepEqual(agents, ["claude-code", "claude-code", "michael"], "stored as 'michael', whatever the case");
+});
+
 test("log_event records handoffs and decisions; a correction supersedes; get_state shows what's in force", async () => {
   const c = await connector({ mem: true });
   const h = plain((await c.call("log_event", { type: "handoff_logged", agent: "claude-code", payload: { summary: "store done", next_step: "tools" } })).text);
@@ -128,7 +141,6 @@ test("argument errors are tool errors with a clear message", async () => {
     assert.match(r.text, pattern, name);
   };
   await err("create_task", { title: "x" }, /agent is required/);
-  await err("create_task", { title: "x", agent: "michael" }, /reserved for Michael himself/);
   await err("create_task", { agent: "claude-app" }, /title is required/);
   await err("create_task", { title: "x", agent: "claude-app", from_email: "yes" }, /from_email must be true or false/);
   await err("create_task", { title: "x", agent: "claude-app", sources: "m-1" }, /sources must be an array/);

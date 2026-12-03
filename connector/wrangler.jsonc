@@ -19,16 +19,10 @@
       "database_name": "kay-os-connector-log",
       "database_id": "fa079e20-9273-46bb-81b8-aa390c29bd21",
       "migrations_dir": "migrations"
-    },
-    // Agent memory: the append-only event log and what replay derives from it
-    // (migrations-memory/0001_memory.sql). Only src/memory-store.ts writes it. Michael creates the
-    // database and puts its id here before deploying.
-    {
-      "binding": "MEM",
-      "database_name": "kay-os-agent-memory",
-      "database_id": "REPLACE-WITH-kay-os-agent-memory-DATABASE-ID",
-      "migrations_dir": "migrations-memory"
     }
+    // Agent memory (MEM, kay-os-agent-memory) is added here by `node scripts/memory-setup.ts`, which
+    // creates the database, writes its id, applies migrations-memory/, and deploys. Until then the
+    // memory tools aren't listed. Only src/memory-store.ts writes it.
   ],
   "vars": {
     "ISSUER": "https://id.didi.sh",
