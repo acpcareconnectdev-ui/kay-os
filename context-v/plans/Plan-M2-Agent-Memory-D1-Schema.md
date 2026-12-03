@@ -1,14 +1,14 @@
 ---
 title: "Plan M2 — The Agent Memory Database"
-lede: "A new D1 database holds the event log, written only by appending, with every event copied to R2 so the database can always be rebuilt."
+lede: "A new D1 database holds the event log, written only by appending, and everything else in it can be rebuilt from that log."
 date_created: 2026-12-02
-date_modified: 2026-12-02
+date_modified: 2026-12-03
 authors:
   - Andrea Capera
 augmented_with:
   - Claude Code on Claude Opus 5.5
 at_semantic_version: 0.0.0.1
-status: Draft
+status: Implementing
 site_uuid: 6710b6cb-b69b-4782-b468-373f4c6cf9ea
 hex_code: dafzmq
 summary: >-
@@ -24,6 +24,12 @@ type: Plans
 # Plan M2 — The Agent Memory Database
 
 Spec: [[Agent-Handoff-Events-and-Task-State]]. Needs [[Plan-M1-Event-Replay-Module]].
+
+> **As built:** the database, its append-only triggers, the store
+> (`connector/src/memory-store.ts`), and `rebuildFromEvents()` are built and
+> tested; the binding is `MEM`, and `connector/scripts/memory-setup.ts` sets it
+> up. **Not built yet:** the R2 copy (`kay-os-memory`, `archive_mark`) and a
+> rebuild from R2. D1's 30-day point-in-time restore covers recovery until then.
 
 ## Goal
 

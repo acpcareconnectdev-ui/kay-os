@@ -2,13 +2,13 @@
 title: "Plan M4 — Coding Sessions Log Their Handoffs"
 lede: "Claude Code sessions in kay-os see the open tasks when they start and log their handoff to the shared log when they finish, not only to a file."
 date_created: 2026-12-02
-date_modified: 2026-12-02
+date_modified: 2026-12-03
 authors:
   - Andrea Capera
 augmented_with:
   - Claude Code on Claude Opus 5.5
 at_semantic_version: 0.0.0.1
-status: Draft
+status: Implemented
 site_uuid: a8c2c905-a14c-457e-8820-fae47c4e0ede
 hex_code: ffgqb6
 summary: >-

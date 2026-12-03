@@ -2,13 +2,13 @@
 title: "Plan M1 — The Event Replay Module"
 lede: "One pure function decides whether an event is accepted and what state a task is in, so every later step agrees on the rules."
 date_created: 2026-12-02
-date_modified: 2026-12-02
+date_modified: 2026-12-03
 authors:
   - Andrea Capera
 augmented_with:
   - Claude Code on Claude Opus 5.5
 at_semantic_version: 0.0.0.1
-status: Draft
+status: Implemented
 site_uuid: b5b99ec6-59bd-4dc1-b666-b8f35f051a84
 hex_code: ryo3v2
 summary: >-

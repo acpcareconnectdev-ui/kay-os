@@ -2,13 +2,13 @@
 title: "Plan M5 — Memories and Recall"
 lede: "Ask kay-os what was decided about something, or what's in flight right now, and get the answer from the log with where it came from."
 date_created: 2026-12-02
-date_modified: 2026-12-02
+date_modified: 2026-12-03
 authors:
   - Andrea Capera
 augmented_with:
   - Claude Code on Claude Opus 5.5
 at_semantic_version: 0.0.0.1
-status: Draft
+status: Implemented
 site_uuid: b94128dc-f7ed-47d5-aebc-9a53a67f69f6
 hex_code: xs8irw
 summary: >-
@@ -24,6 +24,12 @@ type: Plans
 # Plan M5 — Memories and Recall
 
 Spec: [[Agent-Handoff-Events-and-Task-State]]. Needs [[Plan-M3-Task-and-Handoff-MCP-Tools]].
+
+> **As built:** recall searches long-term memories, not raw events. Tools
+> `remember`, `recall`, `correct_memory`, and `forget_memory` write and read a
+> `memories` table; migration `0002_memories_recall.sql` adds `memories_fts`
+> (FTS5, bm25). The "what's in flight" view is `get_state` (Plan M3), which
+> Claude Code's session hooks also call.
 
 ## Goal
 
