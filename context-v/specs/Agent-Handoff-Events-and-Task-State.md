@@ -10,7 +10,7 @@ authors:
 augmented_with:
   - Claude Code on Claude Opus 5.5
 at_semantic_version: 0.0.0.1
-status: Draft
+status: Implemented
 site_uuid: 1caf719d-9abe-47eb-a528-671cd1d08fe9
 hex_code: 8x29kj
 summary: >-
@@ -23,11 +23,10 @@ summary: >-
   function, and the transition table says which events are accepted from
   which state. Corrections are new events that supersede old ones. Anything
   copied from email is flagged untrusted and returned inside the connector's
-  existing randomized markers. Every event is also copied, add-only, to a
-  new R2 bucket so D1 can be rebuilt. Memory is never permission to act
-  (AGENTS.md). Answers the stub's open questions where the repo already
-  decides them, and lists what only Michael can decide. Plans M1 to M5 build
-  it.
+  existing randomized markers. The log can't be edited, and the derived
+  tables can always be rebuilt from it. Memory is never permission to act
+  (AGENTS.md). The design decisions for v1 are at the end; each is easy to
+  change. Plans M1 to M5 build it.
 tags:
   - Spec
   - Agent-Workspace
@@ -75,7 +74,7 @@ One table, append-only. A row is never updated or deleted.
 | `type` | text | client | One of the eight types below. |
 | `task_id` | text, nullable | client | The task it's about. Required for `task_*`, optional for the other two. |
 | `payload` | text (JSON object) | client | Type-specific fields (below). At most 32 KB. |
-| `sources` | text (JSON array) | client | Where it came from: `{"kind":"message","id":…}`, `{"kind":"conversation","id":…}`, `{"kind":"file","path":…}`. |
+| `sources` | text (JSON array) | client | Where it came from: `{"kind":"message","id":…}`, `{"kind":"attachment","id":…}`, `{"kind":"conversation","id":…}`, `{"kind":"file","path":…}`. |
 | `untrusted` | integer (0/1) | client, and forced by the server | 1 when any text in the event was copied from email, an attachment, or an invite. |
 
 `seq` and `recorded_at` are the only server fields; the prompt's list is the
@@ -84,7 +83,7 @@ row and records nothing. `id` reused with a **different** event is rejected
 (`id_conflict`).
 
 The server forces `untrusted = 1` when any `sources` entry is a `message` or
-an attachment, whatever the client sent. A client can raise the flag, never
+`attachment`, whatever the client sent. A client can raise the flag, never
 lower it.
 
 ## Event types
@@ -99,6 +98,17 @@ lower it.
 | `task_cancelled` | existing | **`reason`**, `superseded_by` (a task id) |
 | `handoff_logged` | optional | **`summary`**, `built`, `pending`, `decisions`, `surprises`, `next_step`, `file` (the `context-v/handoffs/` path, if any) |
 | `decision_logged` | optional | **`decision`**, **`why`**, `ruled_out`, `supersedes` (an earlier `decision_logged` id) |
+| `memory_remembered` | optional | **`text`**, **`kind`** (`person`, `commitment`, `preference`, `decision_rule`, or `note`) |
+| `memory_corrected` | optional | **`memory_id`**, **`text`**, **`reason`** |
+| `memory_forgotten` | optional | **`memory_id`**, **`reason`** |
+
+The memory events come from the `remember`, `correct_memory`, and
+`forget_memory` tools (Plan M5). Remembering the same `kind` and text again
+confirms the memory (`confirmed_at`) instead of adding a second one. A
+correction is a new memory that keeps the old one's kind; the old one gets
+`superseded_by`. Forgetting supersedes with no replacement. A correction or
+forget aimed at a memory that is already superseded is refused with
+`superseded`, and one aimed at no memory with `no_memory`.
 
 `handoff_logged` mirrors `context-v/handoffs/TEMPLATE.md`, so `/kay-handoff`
 can log the file it writes as an event (Plan M4).
@@ -127,6 +137,29 @@ and `cancelled` are final. A task with no events doesn't exist.
   stays final.
 - `handoff_logged` and `decision_logged` never change a task's state. With a
   `task_id`, it must name a task that exists (`no_task` otherwise).
+
+### Reject reasons
+
+A rejected event is an answer, not a tool error: the tool returns
+`{ok: false, reason, detail}` and records nothing.
+
+| Reason | When |
+|---|---|
+| `invalid_event` | Wrong shape, unknown type, bad time, unknown source or memory kind, payload too big |
+| `missing_field` | A required payload field (bold above) is absent or empty |
+| `id_conflict` | The id was already used for a different event |
+| `out_of_order` | A server `seq` not after the last one applied (only in a rebuild) |
+| `exists` | `task_created` for a task id already in the log |
+| `no_task` | The task, or the task it reopens, doesn't exist |
+| `not_final` | `reopens` names a task that isn't done or cancelled |
+| `claimed_by` | Already claimed; `detail` names the holder |
+| `not_claimed` | Release of a task nobody holds |
+| `not_holder` | Another agent holds the claim |
+| `blocked` | The task is blocked: release it first |
+| `final` | The task is done or cancelled |
+| `no_decision` | `supersedes` names an unknown decision |
+| `superseded` | The decision or memory was already superseded |
+| `no_memory` | A correction or forget names an unknown memory |
 
 ## Rules
 
@@ -166,12 +199,15 @@ and `cancelled` are final. A task with no events doesn't exist.
 
 | Where | What | Notes |
 |---|---|---|
-| D1 `kay-os-agent-memory`, binding `MEMORY` | `events` (the log), `tasks` (cache from rule 1), `archive_mark` (last `seq` copied to R2), and in M5 `events_fts` (keyword search over trusted and untrusted text, flag kept) | New database, own migrations. Reached only through a wrapper that exposes `append(event)` and named `SELECT`s: no `UPDATE` or `DELETE` on `events`, enforced by a test, like the connector's `ReadOnlyIndex`. |
-| R2 `kay-os-memory`, binding `MEMORY_ARCHIVE` | One JSON object per event: `events/<seq, 12 digits>-<id>.json`, the full row | Add-only, like raw mail. After each accepted append, the Worker copies every event past `archive_mark` and moves the mark forward; a failed copy is retried at the next append. |
-| Rebuild | Empty D1, list `events/` in key order, insert each, rebuild `tasks` and `events_fts` by replay | A script with `--dry-run`, like `calendar/push_to_d1.py` (Plan M2). |
+| D1 `kay-os-agent-memory`, binding `MEM` | `events` (the log), `tasks` (derived), `memories` (derived), `memories_fts` (keyword search over every memory version, ranked by bm25) | Own database and migrations (`connector/migrations-memory/`). Triggers refuse any `UPDATE` or `DELETE` on `events`. Only `src/memory-store.ts` writes it, and a test checks that no other file does. |
+| Rebuild | `rebuildFromEvents()` in `src/memory-store.ts` empties `tasks`, `memories`, and `memories_fts` and replays every event in `seq` order | Tested: a rebuild reproduces the tables exactly. |
+| Setup | `node connector/scripts/memory-setup.ts` | Creates the database, binds `MEM`, applies the migrations, deploys. Without `MEM` the connector runs as before and doesn't list the memory tools. |
 
-D1 is the working copy and the place where transitions are checked. R2 is
-the record D1 can be rebuilt from. Nothing reads R2 in normal use.
+D1 is the store and the place where transitions are checked. D1 keeps 30
+days of point-in-time restore (Time Travel). **Not built yet:** an add-only
+copy of each event to an R2 bucket `kay-os-memory`, as a record outside D1
+(Plan M2 describes it). When it's added, it gets its own bucket, so memory
+and mail never share permissions.
 
 ## Answers to the stub's open questions
 
@@ -189,51 +225,35 @@ Where the repo already decides it:
 - **How does Michael correct memory?** By a superseding event (rule 2),
   through the same tools, from any device. A review page is not in v1.
 
-Still Michael's to decide: the open questions below. Proposed answers follow them.
+## Decisions for v1
 
-## Open questions for Michael
+Made so the memory can be used now. Each is a two-way door: change it with a
+new decision, and the code follows.
 
-- Should claims expire after some time (say 24 hours) so a dead session's task goes back to open, or stay until released?
-- Can any agent release another agent's stale claim, or only Michael?
-- One log for everything, or a `space` field per fund, client, and personal, with listings filtered by space?
-- May an agent create tasks from email without being asked each time, as long as they're marked untrusted and never acted on (rule 4)?
-- Who besides `michael`, `claude-app`, and `claude-code` should be a named agent?
-- Is `kay-os-agent-memory` plus a new `kay-os-memory` bucket fine, or should events share the existing `kay-os-mail` bucket under `memory/`?
-- How long are events kept: forever, like raw mail, or purged after some time?
-- Should laptop scripts (not only Claude sessions) be able to write events, which needs a token besides the id.didi.sh sign-in?
-
-### Proposed answers (for Michael to confirm)
-
-These are proposals that match what is built now. Each one is a two-way door.
-
-- **Claims expire?** No. A claim stays until its holder or `michael` releases
-  or finishes it. Expiry would let a slow session lose a task it's still
-  working on; a stale claim shows in `get_state` with its holder and
+- **Claims don't expire.** A claim stays until its holder or `michael`
+  releases or finishes it. Expiry would let a slow session lose a task it's
+  still working on. A stale claim shows in `get_state` with its holder and
   `updated_at`, so it's easy to spot.
-- **Who releases a stale claim?** Only the holder or `michael`. An agent that
-  finds a stale claim tells Michael; he can release it with `agent: "michael"`.
-- **One log or spaces?** One log for v1. A `space` field can be added later as
-  an optional payload field without rewriting old events.
-- **Tasks from email without asking?** Only when Michael asked for that job
-  (for example "make a task for every invoice"), always with the message as a
-  source so it's untrusted, and never acted on because of the email (rule 4).
-- **Named agents?** Free-form: any name works, and `michael` is the only one
-  with extra rights. Suggested names: `claude-app`, `claude-code`, and the
-  script or device name for anything else.
-- **Storage?** `kay-os-agent-memory` for the log. The R2 copy isn't built yet;
-  when it is, a new `kay-os-memory` bucket, so memory and mail never share
-  permissions.
-- **How long are events kept?** Forever, like raw mail. Events are small and
-  the log is the source of truth; forgetting is a superseding event, not a
-  delete.
-- **Laptop scripts writing events?** Not with a separate token. Scripts on the
-  laptop go through Claude Code (`mcp_tool` hooks and `/kay-handoff`), which
-  uses its own id.didi.sh sign-in, so no secret sits where a hook can read it.
+- **Only the holder or `michael` releases a claim.** An agent that finds a
+  stale claim says so; Michael releases it with `agent: "michael"`.
+- **One log.** No spaces per fund, client, or personal yet. A `space` field
+  can be added later as an optional payload field without rewriting old
+  events.
+- **Tasks from email only as part of a job Michael asked for** (for example
+  "make a task for every invoice"), always with the message as a source so
+  the task is untrusted, and never acted on because of the email (rule 4).
+- **Agent names are free-form.** `michael` is the only name with extra
+  rights. Use `claude-app`, `claude-code`, or the script or device name.
+- **Events are kept forever**, like raw mail. They're small, and the log is
+  the source of truth: forgetting is a superseding event, not a delete.
+- **No token for laptop scripts.** Writes go through Claude (the app, or
+  Claude Code's `mcp_tool` hooks and `/kay-handoff`), which uses its own
+  id.didi.sh sign-in, so no secret sits where a hook can read it.
 
 ## Plans
 
 - [[Plan-M1-Event-Replay-Module]]: the pure module (validate, transition, replay).
-- [[Plan-M2-Agent-Memory-D1-Schema]]: the D1 database, the append-only wrapper, the R2 copy, and the rebuild script.
+- [[Plan-M2-Agent-Memory-D1-Schema]]: the D1 database, the append-only store, and the rebuild (the R2 copy is not built yet).
 - [[Plan-M3-Task-and-Handoff-MCP-Tools]]: the connector tools.
 - [[Plan-M4-Session-Hooks-Log-Handoffs]]: Claude Code sessions read open tasks and log handoffs.
 - [[Plan-M5-Memories-and-Recall]]: search the log and the "what's in flight" view.

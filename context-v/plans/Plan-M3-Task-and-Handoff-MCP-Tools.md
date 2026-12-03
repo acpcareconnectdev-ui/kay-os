@@ -2,13 +2,13 @@
 title: "Plan M3 — Task and Handoff Tools in the Connector"
 lede: "Claude, on any device, can create, claim, block, finish, and hand off tasks, and log decisions, through the kay-os connector."
 date_created: 2026-12-02
-date_modified: 2026-12-02
+date_modified: 2026-12-03
 authors:
   - Andrea Capera
 augmented_with:
   - Claude Code on Claude Opus 5.5
 at_semantic_version: 0.0.0.1
-status: Draft
+status: Implemented
 site_uuid: 152d6db0-90c5-45f8-99ff-425629843051
 hex_code: 6os1uz
 summary: >-
