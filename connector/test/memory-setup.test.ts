@@ -1,15 +1,25 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { DATABASE, findDatabaseId, patchWrangler, setup } from "../scripts/memory-setup.ts";
 
 // No Cloudflare: every wrangler call goes to a fake runner, and wrangler.jsonc is a temp copy.
 const REAL = readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8");
 const ID = "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0";
+// Every temp folder a test makes is removed when the file's tests finish.
+const temps: string[] = [];
+const tempDir = (prefix: string) => {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  temps.push(dir);
+  return dir;
+};
+after(() => {
+  for (const dir of temps) rmSync(dir, { recursive: true, force: true });
+});
 const LIST = (rows: unknown[]) => `some banner text\n${JSON.stringify(rows)}\n`;
 
 /** JSONC → JSON: drop comments outside strings and trailing commas. */
@@ -72,7 +82,7 @@ function fakeRunner(existing: boolean) {
 }
 
 function tempWrangler(): string {
-  const path = join(mkdtempSync(join(tmpdir(), "memory-setup-")), "wrangler.jsonc");
+  const path = join(tempDir("memory-setup-"), "wrangler.jsonc");
   writeFileSync(path, REAL);
   return path;
 }
@@ -121,7 +131,7 @@ test("a failing step stops the run with a clear message", () => {
 });
 
 test("run as a command with a fake cf.sh, --dry-run leaves the real wrangler.jsonc alone", () => {
-  const dir = mkdtempSync(join(tmpdir(), "fake-cf-"));
+  const dir = tempDir("fake-cf-");
   const fakeCf = join(dir, "cf.sh");
   writeFileSync(fakeCf, `#!/bin/sh\necho "$@" >> "${join(dir, "calls")}"\necho '[{"uuid":"${ID}","name":"${DATABASE}"}]'\n`);
   chmodSync(fakeCf, 0o755);
