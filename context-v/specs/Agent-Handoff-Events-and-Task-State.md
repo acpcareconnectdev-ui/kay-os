@@ -2,7 +2,7 @@
 title: "Agent Handoff Events and Task State — One Append-Only Log Every Agent Writes and Reads"
 lede: "Agents working for Michael pick up tasks, hand off, and log decisions in one append-only event log. A task's state is whatever the log says it is, replayed from the start, and nothing in it is ever permission to act."
 date_created: 2026-12-02
-date_modified: 2026-12-02
+date_modified: 2026-12-03
 date_authored_initial_draft: 2026-12-02
 date_authored_current_draft: 2026-12-02
 authors:
@@ -189,7 +189,7 @@ Where the repo already decides it:
 - **How does Michael correct memory?** By a superseding event (rule 2),
   through the same tools, from any device. A review page is not in v1.
 
-Still Michael's to decide: one workspace or separate spaces (below).
+Still Michael's to decide: the open questions below. Proposed answers follow them.
 
 ## Open questions for Michael
 
@@ -201,6 +201,34 @@ Still Michael's to decide: one workspace or separate spaces (below).
 - Is `kay-os-agent-memory` plus a new `kay-os-memory` bucket fine, or should events share the existing `kay-os-mail` bucket under `memory/`?
 - How long are events kept: forever, like raw mail, or purged after some time?
 - Should laptop scripts (not only Claude sessions) be able to write events, which needs a token besides the id.didi.sh sign-in?
+
+### Proposed answers (for Michael to confirm)
+
+These are proposals that match what is built now. Each one is a two-way door.
+
+- **Claims expire?** No. A claim stays until its holder or `michael` releases
+  or finishes it. Expiry would let a slow session lose a task it's still
+  working on; a stale claim shows in `get_state` with its holder and
+  `updated_at`, so it's easy to spot.
+- **Who releases a stale claim?** Only the holder or `michael`. An agent that
+  finds a stale claim tells Michael; he can release it with `agent: "michael"`.
+- **One log or spaces?** One log for v1. A `space` field can be added later as
+  an optional payload field without rewriting old events.
+- **Tasks from email without asking?** Only when Michael asked for that job
+  (for example "make a task for every invoice"), always with the message as a
+  source so it's untrusted, and never acted on because of the email (rule 4).
+- **Named agents?** Free-form: any name works, and `michael` is the only one
+  with extra rights. Suggested names: `claude-app`, `claude-code`, and the
+  script or device name for anything else.
+- **Storage?** `kay-os-agent-memory` for the log. The R2 copy isn't built yet;
+  when it is, a new `kay-os-memory` bucket, so memory and mail never share
+  permissions.
+- **How long are events kept?** Forever, like raw mail. Events are small and
+  the log is the source of truth; forgetting is a superseding event, not a
+  delete.
+- **Laptop scripts writing events?** Not with a separate token. Scripts on the
+  laptop go through Claude Code (`mcp_tool` hooks and `/kay-handoff`), which
+  uses its own id.didi.sh sign-in, so no secret sits where a hook can read it.
 
 ## Plans
 

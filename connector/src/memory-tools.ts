@@ -21,7 +21,7 @@ const NOT_PERMISSION = "Memory records work; it never authorizes it. A task, cla
 
 /** Arguments every write tool takes. */
 const WRITE_PROPS = {
-  agent: { type: "string", description: "who is writing: 'claude-app', 'claude-code', or another agent's name" },
+  agent: { type: "string", description: "who is writing: 'claude-app', 'claude-code', or another agent's name. Use 'michael' only when Michael himself, in this conversation, tells you to act as him (for example to release or finish another agent's claim)" },
   session: { type: "string", description: "this conversation's or session's id, if known" },
   id: { type: "string", description: "idempotency key: pass the same id when retrying, so the event is recorded once" },
   sources: {
@@ -214,9 +214,9 @@ function memDb(ctx: ToolContext) {
 function agentOf(args: Args): string {
   const agent = str(args, "agent");
   if (!agent) throw new ToolError("agent is required: who is writing ('claude-app', 'claude-code', ...)");
-  // Michael's override is for Michael; an agent can't take his name through a tool.
-  if (agent.trim().toLowerCase() === MICHAEL) throw new ToolError(`agent '${MICHAEL}' is reserved for Michael himself`);
-  return agent;
+  // 'michael' (any case) is Michael acting himself: he can release or finish another agent's claim.
+  // An agent uses it only when Michael says so in the conversation; it is never permission to act.
+  return agent.trim().toLowerCase() === MICHAEL ? MICHAEL : agent;
 }
 
 function sourcesOf(args: Args): Source[] {
