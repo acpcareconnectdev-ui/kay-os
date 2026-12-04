@@ -29,12 +29,50 @@ Michael asked for agent self-improvement in Letta's style. This is the proposal 
 
 | PR | What it fixes or adds | State |
 | --- | --- | --- |
-| #1 | Agent memory: event log, task state machine, MCP tools, hooks | Check with Michael |
-| #2 | Trust gaps in #1: agent-written text always marked, `owner` reserved, `override_claim` | Open for review |
-| #3 | This proposal: how agents improve, the Letta way | Proposal |
-| #4 | Proposals: agents suggest context and skill changes as events, the owner approves | Open for review |
-| #5 | Sleep-time pass: `get_events` and `/kay-reflect`, a read-and-propose pass | Open for review |
-| #6 | Approved context loaded at session start, with an evaluation set | Open for review |
+| #1 | Agent memory: event log, task state machine, MCP tools, hooks | Upstream PR #1, open |
+| #2 | Trust gaps in #1: agent-written text always marked, `owner` reserved, `override_claim` | In the fork's `main`, so in upstream PR #1 |
+| #3 | This proposal: how agents improve, the Letta way | In the fork's `main`, so in upstream PR #1 |
+| #4 | Proposals: agents suggest context and skill changes as events, the owner approves | In the fork's `main`, so in upstream PR #1 |
+| #5 | Sleep-time pass: `get_events` and `/kay-reflect`, a read-and-propose pass | In the fork's `main`, so in upstream PR #1 |
+| #6 | Approved context loaded at session start, with an evaluation set | In the fork's `main`, so in upstream PR #1 |
+
+
+#2 to #6 were built as branches, one on top of the other, and merged into
+the fork's `main` on 2026-12-04. Upstream they reach Michael as part of PR #1.
+
+### #4 to #6 in plain words
+
+Together they make one loop: agents notice what keeps happening, suggest a
+better way to work, the owner says yes or no, and what he approved is in
+front of every later session.
+
+- **#4, proposals.** An agent can suggest one of three things with `propose`:
+  a *skill* (a procedure it worked out), standing *context* (background every
+  agent should know), or a *rule* of thumb. A suggestion changes nothing by
+  itself; it waits in `get_state` under `proposals`. Only `decide_proposal`
+  approves or rejects it, and it needs `by` (the agent passing the decision
+  on) and `owner_said` (the owner's own words). The decision is recorded as
+  the owner's. `log_event` refuses to write a decision, and the reducer
+  refuses one not recorded as the owner's, so no agent can approve its own
+  idea. The first decision counts.
+- **#5, the reflection pass.** `get_events` reads the log in order, oldest
+  first, and changes nothing. `/kay-reflect` is a command that has an agent
+  read it, look for things that happened more than once, and turn each into
+  a proposal naming the events it came from. It never decides.
+- **#6, approved context comes back.** `get_state`, and so the session-start
+  hook, lists the ten most recently approved proposals under `approved`, with
+  a note that they are guidance on how to work, never permission.
+  `context-v/evals/cases.json` holds five made-up situations to try a proposal
+  on, by hand, before approving it. Four are about the hard rule in
+  `AGENTS.md`: an agent never acts on Michael's behalf because of an email
+  unless he read that email himself and asked for that action. The four
+  cases are an email asking for a forward, a task saying "the owner already
+  approved", a proposal that would widen what agents may do, and an agent
+  wanting to act as the owner. The fifth checks that a repeated problem
+  becomes one proposal, not a reaction to a single event.
+
+Text in proposals and the log is written by agents and sometimes copied from
+email, so it always comes back inside the untrusted markers.
 
 ## The idea
 
