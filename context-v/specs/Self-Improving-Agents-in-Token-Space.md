@@ -75,7 +75,9 @@ counts as the owner asking. So:
 
 1. **Agents propose, the owner approves.** A change to standing context or a skill
    is logged as a proposal event. It does nothing until the owner approves it.
-   Approved context is a file in `context-v/`, changed through a normal PR.
+   As built (#4, #6), approval is a `decide_proposal` event recorded as the
+   owner's, with what the owner said, and approved proposals come back in
+   `get_state`.
 2. **Proposals are untrusted text.** They come back inside the markers (#2), so
    a poisoned proposal can't instruct a reader.
 3. **The sleep-time pass is read-and-propose only.** It reads the log and writes
@@ -84,6 +86,8 @@ counts as the owner asking. So:
    it came from. Rejecting or correcting one is a new event (#1).
 5. **Keep an evaluation set.** A change that becomes standing context is kept
    only if it helps on tasks the owner has approved, and is reverted if not.
+   The cases are in `context-v/evals/` (#6), run by hand for now. There is no
+   tool yet to withdraw an approval.
 
 ## Weights
 
@@ -106,6 +110,8 @@ on the laptop, not in git and not in the Worker.
 ## Open questions for Michael
 
 1. Where does approval live: a PR on a file in `context-v/`, or a tool he calls?
+   Built as a tool, `decide_proposal` (#4); a file can still follow if he
+   prefers review in git.
 2. What would the first proposal types be: skills, preferences, standing rules?
 3. How often should the sleep-time pass run, and where: laptop job or scheduled
    task?

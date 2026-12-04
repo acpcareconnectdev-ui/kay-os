@@ -403,7 +403,9 @@ said, and the log records both. `get_state` lists the pending ones.
 `/kay-reflect` has an agent read the log (`get_events`) and propose; it never
 decides. Approved proposals come back in `get_state` under `approved`, so every
 new session starts with them. They are guidance on how to work, never
-permission to act on an email. Each is checked against `context-v/evals/` first.
+permission to act on an email. Before approving one, try it against the
+cases in `context-v/evals/` (by hand for now). `get_state` shows the ten most
+recently approved.
 
 ### How it works
 
