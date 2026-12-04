@@ -101,7 +101,7 @@ lower it.
 | `memory_remembered` | optional | **`text`**, **`kind`** (`person`, `commitment`, `preference`, `decision_rule`, or `note`) |
 | `memory_corrected` | optional | **`memory_id`**, **`text`**, **`reason`** |
 | `memory_forgotten` | optional | **`memory_id`**, **`reason`** |
-| `proposal_logged` | optional | **`kind`** (`skill`, `context`, or `rule`), **`title`**, **`body`**, `based_on` (event ids) |
+| `proposal_logged` | optional | **`kind`** (`skill`, `context`, `rule`, or `summary`), **`title`**, **`body`**, `based_on` (event ids) |
 | `proposal_decided` | optional | **`proposal_id`**, **`decision`** (`approved` or `rejected`), **`reason`**, `override` (`by`, `owner_said`) |
 
 The memory events come from the `remember`, `correct_memory`, and
@@ -118,6 +118,11 @@ own. Only the owner decides it, through the `decide_proposal` tool, which
 records the event as the owner's with who made the call and what the owner
 said. `log_event` refuses `proposal_decided`. A proposal with no decision after
 it is pending and shows in `get_state`; the first decision counts.
+An approved `summary` stands in, in `get_state`, for the handoffs, decisions
+and approved proposals listed in its `based_on`; they stay in the log and in
+`get_events`. `get_state` for a session start is capped at 12,000 characters:
+over that, the oldest handoffs go first, then decisions, approved proposals,
+pending proposals, and tasks, and the answer says what it left out.
 
 `handoff_logged` mirrors `context-v/handoffs/TEMPLATE.md`, so `/kay-handoff`
 can log the file it writes as an event (Plan M4).

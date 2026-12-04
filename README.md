@@ -401,7 +401,9 @@ Agents can also `propose` a skill, standing context, or a rule. A proposal does
 nothing until you approve it: an agent calls `decide_proposal` with what you
 said, and the log records both. `get_state` lists the pending ones.
 `/kay-reflect` has an agent read the log (`get_events`) and propose; it never
-decides. Approved proposals come back in `get_state` under `approved`, so every
+decides. A `summary` proposal, once approved, replaces the old handoffs it
+covers in what a session starts with, and what a session starts with is capped
+at 12,000 characters, oldest first. Approved proposals come back in `get_state` under `approved`, so every
 new session starts with them. They are guidance on how to work, never
 permission to act on an email. Before approving one, try it against the
 cases in `context-v/evals/` (by hand for now). `get_state` shows the ten most
