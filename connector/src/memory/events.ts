@@ -13,8 +13,11 @@ export const MEMORY_EVENT_TYPES = ["memory_remembered", "memory_corrected", "mem
 export const PROPOSAL_EVENT_TYPES = ["proposal_logged", "proposal_decided"] as const;
 export const EVENT_TYPES = [...TASK_EVENT_TYPES, "handoff_logged", "decision_logged", ...MEMORY_EVENT_TYPES, ...PROPOSAL_EVENT_TYPES] as const;
 
-/** What a proposal asks to change: a skill (a procedure), standing context, or a rule of thumb. */
-export const PROPOSAL_KINDS = ["skill", "context", "rule"] as const;
+/**
+ * What a proposal asks to change: a skill (a procedure), standing context, a rule of thumb, or a summary. An
+ * approved summary stands in, in get_state, for the handoffs, decisions and approved proposals it lists in based_on.
+ */
+export const PROPOSAL_KINDS = ["skill", "context", "rule", "summary"] as const;
 export const PROPOSAL_DECISIONS = ["approved", "rejected"] as const;
 /** Events only the owner's own tool may write: an agent can propose, never decide. */
 export const OWNER_ONLY_EVENT_TYPES: readonly string[] = ["proposal_decided"];

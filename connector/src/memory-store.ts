@@ -276,6 +276,20 @@ const toItem = (r: Row): LoggedItem => ({
   untrusted: Boolean(r.untrusted),
 });
 
+/**
+ * SQL for "this row (alias `x`) is covered by an approved summary": a summary proposal whose first decision is
+ * approved and whose based_on lists the row's id. Covered rows stay in the log and in get_events; get_state
+ * leaves them out, so the summary stands in for them in what a session starts with.
+ */
+const COVERED = (x: string) => `EXISTS (
+    SELECT 1 FROM events sp
+    JOIN events sd ON sd.type = 'proposal_decided' AND json_extract(sd.payload, '$.proposal_id') = sp.id
+    WHERE sp.type = 'proposal_logged' AND json_extract(sp.payload, '$.kind') = 'summary'
+      AND sd.seq = (SELECT MIN(f.seq) FROM events f WHERE f.type = 'proposal_decided' AND json_extract(f.payload, '$.proposal_id') = sp.id)
+      AND json_extract(sd.payload, '$.decision') = 'approved'
+      AND sp.id <> ${x}.id
+      AND EXISTS (SELECT 1 FROM json_each(json_extract(sp.payload, '$.based_on')) j WHERE j.value = ${x}.id))`;
+
 /** The current state: tasks (open and claimed by default), recent handoffs, and decisions in force. */
 export async function getState(db: Db, filters: StateFilters = {}): Promise<MemoryView> {
   const limit = Math.min(Math.max(filters.limit ?? 50, 1), 200);
@@ -291,10 +305,11 @@ export async function getState(db: Db, filters: StateFilters = {}): Promise<Memo
 
   const taskClause = filters.task_id ? "AND task_id = ?" : "";
   const taskParam = filters.task_id ? [filters.task_id] : [];
-  const handoffs = await db.prepare(`SELECT * FROM events WHERE type = 'handoff_logged' ${taskClause} ORDER BY seq DESC LIMIT ?`)
+  const handoffs = await db.prepare(`SELECT * FROM events h WHERE type = 'handoff_logged' ${taskClause} AND NOT ${COVERED("h")} ORDER BY seq DESC LIMIT ?`)
     .bind(...taskParam, Math.min(limit, 20)).all<Row>();
   const decisions = await db.prepare(`SELECT * FROM events d WHERE type = 'decision_logged' ${taskClause}
       AND NOT EXISTS (SELECT 1 FROM events s WHERE s.type = 'decision_logged' AND json_extract(s.payload, '$.supersedes') = d.id)
+      AND NOT ${COVERED("d")}
       ORDER BY seq DESC LIMIT ?`)
     .bind(...taskParam, Math.min(limit, 50)).all<Row>();
   const proposals = await db.prepare(`SELECT * FROM events p WHERE type = 'proposal_logged'
@@ -306,6 +321,7 @@ export async function getState(db: Db, filters: StateFilters = {}): Promise<Memo
       WHERE p.type = 'proposal_logged'
         AND d.seq = (SELECT MIN(f.seq) FROM events f WHERE f.type = 'proposal_decided' AND json_extract(f.payload, '$.proposal_id') = p.id)
         AND json_extract(d.payload, '$.decision') = 'approved'
+        AND NOT ${COVERED("p")}
       ORDER BY d.seq DESC LIMIT ?`).bind(Math.min(limit, 10)).all<Row>();
   const max = await db.prepare("SELECT COALESCE(MAX(seq), 0) AS m FROM events").first<{ m: number }>();
 
