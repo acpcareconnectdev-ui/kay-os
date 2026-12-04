@@ -23,7 +23,7 @@ summary: >-
 
 # Self-Improving Agents in Token Space
 
-This is a proposal for Michael to react to. It changes no code.
+Michael asked for agent self-improvement in Letta's style. This is the proposal for it, for him to react to. It changes no code.
 
 ## The PR ladder
 
