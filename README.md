@@ -393,7 +393,7 @@ exactly as before.
 3. Open a new chat and ask it to pick up where the last one stopped.
 
 `override_claim` is you acting yourself: it releases, blocks, finishes or
-cancels a task another agent holds. `michael` isn't an agent name, so an agent
+cancels a task another agent holds. `owner` isn't an agent name, so an agent
 can't write as you; it calls `override_claim` with what you said, and the log
 records both. Agents use it only when you say so.
 

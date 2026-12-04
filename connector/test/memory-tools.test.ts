@@ -68,19 +68,19 @@ test("a rejected event is an answer, not a tool error: a second claimant learns 
   assert.equal(missing.reason, "no_task");
 });
 
-test("Michael's override is override_claim: another agent can't finish a claim, and 'michael' isn't an agent name", async () => {
+test("The owner's override is override_claim: another agent can't finish a claim, and 'owner' isn't an agent name", async () => {
   const c = await connector({ mem: true });
   await c.call("create_task", { title: "Stuck", agent: "claude-code", task_id: "t-1" });
   await c.call("claim_task", { task_id: "t-1", agent: "claude-code" });
   const other = plain((await c.call("complete_task", { task_id: "t-1", agent: "claude-app", result: "x" })).text);
   assert.equal(other.reason, "not_holder");
-  const posing = await c.call("complete_task", { task_id: "t-1", agent: " Michael ", result: "done by hand" });
+  const posing = await c.call("complete_task", { task_id: "t-1", agent: " Owner ", result: "done by hand" });
   assert.equal(posing.isError, true);
-  const done = plain((await c.call("override_claim", { task_id: "t-1", action: "complete", reason: "done by hand", michael_said: "I finished t-1 myself", by: "claude-app" })).text);
+  const done = plain((await c.call("override_claim", { task_id: "t-1", action: "complete", reason: "done by hand", owner_said: "I finished t-1 myself", by: "claude-app" })).text);
   assert.equal(done.ok, true, JSON.stringify(done));
   assert.equal((done.task as Json).state, "done");
   const agents = (await c.mem!.prepare("SELECT agent FROM events ORDER BY seq").all<{ agent: string }>()).results.map((r) => r.agent);
-  assert.deepEqual(agents, ["claude-code", "claude-code", "michael"]);
+  assert.deepEqual(agents, ["claude-code", "claude-code", "owner"]);
 });
 
 test("log_event records handoffs and decisions; a correction supersedes; get_state shows what's in force", async () => {

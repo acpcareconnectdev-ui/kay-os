@@ -13,7 +13,7 @@ import {
   EVENT_TYPES,
   FINAL_STATES,
   MAX_PAYLOAD_CHARS,
-  MICHAEL,
+  OWNER,
   type MemoryState,
   REQUIRED_PAYLOAD,
   type RejectReason,
@@ -84,8 +84,8 @@ export function validate(e: AgentEvent): Rejection | null {
   return null;
 }
 
-/** May `agent` act on a claimed task? The holder can, and so can Michael. */
-const canActOnClaim = (task: Task, agent: string) => task.holder === agent || agent === MICHAEL;
+/** May `agent` act on a claimed task? The holder can, and so can the owner. */
+const canActOnClaim = (task: Task, agent: string) => task.holder === agent || agent === OWNER;
 
 function nextTask(task: Task | undefined, e: AgentEvent, untrusted: boolean): Task | Rejection {
   const id = e.task_id as string;

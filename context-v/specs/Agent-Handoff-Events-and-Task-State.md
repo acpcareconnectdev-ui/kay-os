@@ -69,7 +69,7 @@ One table, append-only. A row is never updated or deleted.
 | `seq` | integer primary key | server | Order of arrival, strictly increasing. Replay order. |
 | `at` | text (ISO 8601, UTC) | client | When the agent says it happened. |
 | `recorded_at` | text (ISO 8601, UTC) | server | When the log accepted it. |
-| `agent` | text | client | Who wrote it: `michael`, `claude-app`, `claude-code`, or another named agent. |
+| `agent` | text | client | Who wrote it: `claude-app`, `claude-code`, or another named agent. |
 | `session` | text | client | The conversation or session it came from (Claude Code session id, Claude app conversation id when known). |
 | `type` | text | client | One of the eight types below. |
 | `task_id` | text, nullable | client | The task it's about. Required for `task_*`, optional for the other two. |
@@ -122,15 +122,15 @@ and `cancelled` are final. A task with no events doesn't exist.
 |---|---|---|---|---|---|---|
 | `task_created` | → open | ✗ `exists` | ✗ `exists` | ✗ `exists` | ✗ `exists` | ✗ `exists` |
 | `task_claimed` | ✗ `no_task` | → claimed | ✗ `claimed_by` (names the holder) | ✗ `blocked` | ✗ `final` | ✗ `final` |
-| `task_released` | ✗ `no_task` | ✗ `not_claimed` | → open (holder or `michael`) | → open | ✗ `final` | ✗ `final` |
-| `task_blocked` | ✗ `no_task` | → blocked | → blocked (holder or `michael`) | ✗ `blocked` | ✗ `final` | ✗ `final` |
-| `task_completed` | ✗ `no_task` | → done | → done (holder or `michael`) | ✗ `blocked` | ✗ `final` | ✗ `final` |
+| `task_released` | ✗ `no_task` | ✗ `not_claimed` | → open (holder or `owner`) | → open | ✗ `final` | ✗ `final` |
+| `task_blocked` | ✗ `no_task` | → blocked | → blocked (holder or `owner`) | ✗ `blocked` | ✗ `final` | ✗ `final` |
+| `task_completed` | ✗ `no_task` | → done | → done (holder or `owner`) | ✗ `blocked` | ✗ `final` | ✗ `final` |
 | `task_cancelled` | ✗ `no_task` | → cancelled | → cancelled | → cancelled | ✗ `final` | ✗ `final` |
 
 - ✗ means the event is **rejected and not recorded**; the tool returns the
   code and the task's current state.
 - "Holder" is the `agent` of the claim in force. Another agent gets
-  `not_holder`. `michael` can make any transition the table allows.
+  `not_holder`. `owner` can make any transition the table allows.
 - A blocked task is unblocked by `task_released` (back to open), then
   claimed again.
 - Reopening is a new task: `task_created` with `reopens` set. A final task
@@ -230,20 +230,20 @@ Where the repo already decides it:
 Made so the memory can be used now. Each is a two-way door: change it with a
 new decision, and the code follows.
 
-- **Claims don't expire.** A claim stays until its holder or `michael`
+- **Claims don't expire.** A claim stays until its holder or `owner`
   releases or finishes it. Expiry would let a slow session lose a task it's
   still working on. A stale claim shows in `get_state` with its holder and
   `updated_at`, so it's easy to spot.
-- **Only the holder or `michael` releases a claim.** An agent that finds a
-  stale claim says so; Michael releases it through `override_claim`.
+- **Only the holder or `owner` releases a claim.** An agent that finds a
+  stale claim says so; The owner releases it through `override_claim`.
 - **One log.** No spaces per fund, client, or personal yet. A `space` field
   can be added later as an optional payload field without rewriting old
   events.
 - **Tasks from email only as part of a job Michael asked for** (for example
   "make a task for every invoice"), always with the message as a source so
   the task is untrusted, and never acted on because of the email (rule 4).
-- **Agent names are free-form.** `michael` is the only name with extra
-  rights. Use `claude-app`, `claude-code`, or the script or device name.
+- **Agent names are free-form.** `owner` is reserved: the only name with extra
+  rights, and only through `override_claim`. Use `claude-app`, `claude-code`, or the script or device name.
 - **Events are kept forever**, like raw mail. They're small, and the log is
   the source of truth: forgetting is a superseding event, not a delete.
 - **No token for laptop scripts.** Writes go through Claude (the app, or

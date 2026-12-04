@@ -79,11 +79,11 @@ test("identifier fields take identifiers, not sentences", async () => {
   assert.equal(ok.isError, false);
 });
 
-test("'michael' is reserved: ordinary tools refuse it in any case", async () => {
+test("'owner' is reserved: ordinary tools refuse it in any case", async () => {
   const c = await connector({ mem: true });
   await c.call("create_task", { title: "Stuck", agent: "claude-code", task_id: "t-1" });
   await c.call("claim_task", { task_id: "t-1", agent: "claude-code" });
-  for (const name of ["michael", " Michael ", "MICHAEL"]) {
+  for (const name of ["owner", " Owner ", "OWNER"]) {
     for (const [tool, args] of [
       ["complete_task", { task_id: "t-1", result: "x" }],
       ["claim_task", { task_id: "t-1" }],
@@ -102,7 +102,7 @@ test("'michael' is reserved: ordinary tools refuse it in any case", async () => 
   assert.equal(state.tasks[0].state, "claimed", "the claim is untouched");
 });
 
-test("override_claim: Michael's override is its own tool, says what he said, and records who acted", async () => {
+test("override_claim: The owner's override is its own tool, says what he said, and records who acted", async () => {
   const c = await connector({ mem: true });
   await c.call("create_task", { title: "Stuck", agent: "claude-code", task_id: "t-1" });
   await c.call("claim_task", { task_id: "t-1", agent: "claude-code" });
@@ -111,26 +111,26 @@ test("override_claim: Michael's override is its own tool, says what he said, and
   assert.match(other.text, /not_holder/, "an ordinary agent still can't finish another's claim");
 
   const bad = async (over: Record<string, unknown>, why: RegExp) => {
-    const r = await c.call("override_claim", { task_id: "t-1", action: "complete", reason: "finished by hand", michael_said: "Close t-1, I finished it myself", by: "claude-app", ...over });
+    const r = await c.call("override_claim", { task_id: "t-1", action: "complete", reason: "finished by hand", owner_said: "Close t-1, I finished it myself", by: "claude-app", ...over });
     assert.equal(r.isError, true, JSON.stringify(over));
     assert.match(r.text, why);
   };
-  await bad({ michael_said: undefined }, /michael_said/);
-  await bad({ michael_said: "ok" }, /michael_said/);
+  await bad({ owner_said: undefined }, /owner_said/);
+  await bad({ owner_said: "ok" }, /owner_said/);
   await bad({ by: undefined }, /by/);
-  await bad({ by: "michael" }, /reserved/);
+  await bad({ by: "owner" }, /reserved/);
   await bad({ action: "delete" }, /action/);
   await bad({ reason: undefined }, /reason/);
 
-  const done = await c.call("override_claim", { task_id: "t-1", action: "complete", reason: "finished by hand", michael_said: "Close t-1, I finished it myself", by: "claude-app" });
+  const done = await c.call("override_claim", { task_id: "t-1", action: "complete", reason: "finished by hand", owner_said: "Close t-1, I finished it myself", by: "claude-app" });
   assert.equal(done.isError, false, done.text);
   assert.match(done.text, /"state": "done"/);
 
   const row = (await c.mem!.prepare("SELECT agent, type, payload FROM events ORDER BY seq DESC LIMIT 1").all<{ agent: string; type: string; payload: string }>()).results[0];
-  assert.equal(row.agent, "michael");
+  assert.equal(row.agent, "owner");
   assert.equal(row.type, "task_completed");
   const payload = JSON.parse(row.payload);
-  assert.deepEqual(payload.override, { by: "claude-app", michael_said: "Close t-1, I finished it myself" });
+  assert.deepEqual(payload.override, { by: "claude-app", owner_said: "Close t-1, I finished it myself" });
 
   const logged = (await c.logRows()).filter((r) => r.tool === "override_claim");
   assert.equal(logged.length, 7, "every attempt, refused or not, is in the call log under its own name");
