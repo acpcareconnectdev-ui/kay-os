@@ -248,10 +248,20 @@ export interface LoggedItem {
   untrusted: boolean;
 }
 
+/** A proposal the owner approved, with the decision that approved it. */
+export interface ApprovedItem extends LoggedItem {
+  decided_at: string;
+  decided_reason: string;
+  decided_by: string | null; // the agent that made the call for the owner
+  owner_said: string | null;
+}
+
 export interface MemoryView {
   tasks: Task[];
   handoffs: LoggedItem[]; // newest first
   decisions: LoggedItem[]; // in force (not superseded), newest first
+  proposals: LoggedItem[]; // waiting for the owner, newest first
+  approved: ApprovedItem[]; // approved by the owner, newest decision first
   last_seq: number;
 }
 
@@ -287,14 +297,52 @@ export async function getState(db: Db, filters: StateFilters = {}): Promise<Memo
       AND NOT EXISTS (SELECT 1 FROM events s WHERE s.type = 'decision_logged' AND json_extract(s.payload, '$.supersedes') = d.id)
       ORDER BY seq DESC LIMIT ?`)
     .bind(...taskParam, Math.min(limit, 50)).all<Row>();
+  const proposals = await db.prepare(`SELECT * FROM events p WHERE type = 'proposal_logged'
+      AND NOT EXISTS (SELECT 1 FROM events d WHERE d.type = 'proposal_decided' AND json_extract(d.payload, '$.proposal_id') = p.id)
+      ORDER BY seq DESC LIMIT ?`).bind(Math.min(limit, 20)).all<Row>();
+  // The first decision on a proposal counts. Approved ones, newest decision first.
+  const approved = await db.prepare(`SELECT p.*, d.at AS d_at, d.payload AS d_payload FROM events p
+      JOIN events d ON d.type = 'proposal_decided' AND json_extract(d.payload, '$.proposal_id') = p.id
+      WHERE p.type = 'proposal_logged'
+        AND d.seq = (SELECT MIN(f.seq) FROM events f WHERE f.type = 'proposal_decided' AND json_extract(f.payload, '$.proposal_id') = p.id)
+        AND json_extract(d.payload, '$.decision') = 'approved'
+      ORDER BY d.seq DESC LIMIT ?`).bind(Math.min(limit, 10)).all<Row>();
   const max = await db.prepare("SELECT COALESCE(MAX(seq), 0) AS m FROM events").first<{ m: number }>();
 
   return {
     tasks: tasks.results.map(rowToTask),
     handoffs: handoffs.results.map(toItem),
     decisions: decisions.results.map(toItem),
+    proposals: proposals.results.map(toItem),
+    approved: approved.results.map((r) => {
+      const d = JSON.parse(r.d_payload as string) as { reason?: string; override?: { by?: string; owner_said?: string } };
+      return { ...toItem(r), decided_at: r.d_at as string, decided_reason: d.reason ?? "", decided_by: d.override?.by ?? null, owner_said: d.override?.owner_said ?? null };
+    }),
     last_seq: max?.m ?? 0,
   };
+}
+
+/** Where a proposal stands: 'none' if there's no such proposal, else 'pending', 'approved', or 'rejected' (the first decision counts). */
+export async function proposalStatus(db: Db, id: string): Promise<"none" | "pending" | "approved" | "rejected"> {
+  const made = await db.prepare("SELECT 1 AS x FROM events WHERE id = ? AND type = 'proposal_logged'").bind(id).first();
+  if (!made) return "none";
+  const d = await db.prepare("SELECT json_extract(payload, '$.decision') AS d FROM events WHERE type = 'proposal_decided' AND json_extract(payload, '$.proposal_id') = ? ORDER BY seq LIMIT 1").bind(id).first<{ d: string }>();
+  return d ? (d.d as "approved" | "rejected") : "pending";
+}
+
+export interface LoggedEvent extends LoggedItem {
+  type: string;
+}
+
+/** Events after `since` (a seq), oldest first, optionally only some types. For a reader going through the log in order. */
+export async function eventsSince(db: Db, opts: { since: number; types?: string[]; limit: number }): Promise<LoggedEvent[]> {
+  const limit = Math.min(Math.max(opts.limit, 1), 100);
+  const types = opts.types && opts.types.length > 0 ? opts.types : null;
+  const where = ["seq > ?"];
+  const params: unknown[] = [opts.since];
+  if (types) { where.push(`type IN (${types.map(() => "?").join(", ")})`); params.push(...types); }
+  const rows = await db.prepare(`SELECT * FROM events WHERE ${where.join(" AND ")} ORDER BY seq LIMIT ?`).bind(...params, limit).all<Row>();
+  return rows.results.map((r) => ({ ...toItem(r), type: r.type as string }));
 }
 
 /** When an already-recorded event says it happened, so a retry with the same id can match it exactly. */

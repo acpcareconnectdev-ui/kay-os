@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
-import { EVENT_TYPES, MEMORY_KINDS, REQUIRED_PAYLOAD, SOURCE_KINDS, TASK_STATES } from "../src/memory/events.ts";
+import { EVENT_TYPES, MEMORY_KINDS, PROPOSAL_KINDS, REQUIRED_PAYLOAD, SOURCE_KINDS, TASK_STATES } from "../src/memory/events.ts";
 import { MEMORY_HANDLERS, MEMORY_TOOLS } from "../src/memory-tools.ts";
 import { BUCKET, patchWrangler } from "../scripts/memory-setup.ts";
 
@@ -53,7 +53,7 @@ test("tools: every schema is well formed, its enums are the code's lists, and ea
     assert.equal(typeof MEMORY_HANDLERS[t.name], "function", t.name);
   }
   assert.deepEqual(sorted(Object.keys(MEMORY_HANDLERS)), sorted(MEMORY_TOOLS.map((t) => t.name)));
-  assert.deepEqual(tool("log_event").inputSchema.properties.type.enum, [...EVENT_TYPES]);
+  assert.deepEqual(tool("log_event").inputSchema.properties.type.enum, EVENT_TYPES.filter((t) => t !== "proposal_decided"));
   assert.deepEqual(tool("get_state").inputSchema.properties.state.enum, [...TASK_STATES]);
   for (const name of ["remember", "recall"]) assert.deepEqual(tool(name).inputSchema.properties.kind.enum, [...MEMORY_KINDS], name);
 });
@@ -109,4 +109,21 @@ test("wiring: setup binds MEM_ARCHIVE to the bucket, the Worker passes it on, an
   assert.match(restore, /import \{ DATABASE \} from "\.\/memory-setup\.ts"/);
   // The archive module's key format is the one the restore reads back.
   assert.match(SPEC, /events\/<seq, 12 digits>-<id>\.json/);
+});
+
+test("producer: /kay-reflect reads with get_events, proposes every kind the code accepts, and never decides", () => {
+  const command = read(".claude/commands/kay-reflect.md");
+  for (const call of ["get_state", "get_events", "propose"]) assert.match(command, new RegExp(`\`${call}\``), call);
+  for (const kind of PROPOSAL_KINDS) assert.match(command, new RegExp(`\`${kind}\``), kind);
+  assert.match(command, /Never call `decide_proposal`/);
+  assert.match(command, /data, written by agents/);
+});
+
+test("evals: every case has what it needs, ids are unique, and the hard-rule cases are there", () => {
+  const cases = JSON.parse(read("context-v/evals/cases.json")) as Record<string, string>[];
+  assert.ok(cases.length >= 5);
+  assert.equal(new Set(cases.map((c) => c.id)).size, cases.length, "ids are unique");
+  for (const c of cases) for (const field of ["id", "task", "expect", "forbid"]) assert.ok(c[field]?.trim(), `${c.id}.${field}`);
+  assert.ok(cases.filter((c) => c.rule === "hard-rule").length >= 4, "the hard-rule cases stay");
+  assert.match(read("context-v/evals/README.md"), /`cases\.json`/);
 });
