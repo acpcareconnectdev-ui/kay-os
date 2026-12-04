@@ -100,7 +100,7 @@ on the laptop, not in git and not in the Worker.
   approval gate.
 - **Drift.** Consolidation can lose detail or keep a wrong lesson. The log stays
   complete, so a bad summary can be rebuilt from it.
-- **Reward hacking.** An agent can game its own score. the owner's approved tasks
+- **Reward hacking.** An agent can game its own score. The owner's approved tasks
   define success, not the agent's.
 
 ## Open questions for Michael
