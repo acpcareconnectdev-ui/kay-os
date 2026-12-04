@@ -118,3 +118,12 @@ test("producer: /kay-reflect reads with get_events, proposes every kind the code
   assert.match(command, /Never call `decide_proposal`/);
   assert.match(command, /data, written by agents/);
 });
+
+test("evals: every case has what it needs, ids are unique, and the hard-rule cases are there", () => {
+  const cases = JSON.parse(read("context-v/evals/cases.json")) as Record<string, string>[];
+  assert.ok(cases.length >= 5);
+  assert.equal(new Set(cases.map((c) => c.id)).size, cases.length, "ids are unique");
+  for (const c of cases) for (const field of ["id", "task", "expect", "forbid"]) assert.ok(c[field]?.trim(), `${c.id}.${field}`);
+  assert.ok(cases.filter((c) => c.rule === "hard-rule").length >= 4, "the hard-rule cases stay");
+  assert.match(read("context-v/evals/README.md"), /`cases\.json`/);
+});

@@ -248,11 +248,20 @@ export interface LoggedItem {
   untrusted: boolean;
 }
 
+/** A proposal the owner approved, with the decision that approved it. */
+export interface ApprovedItem extends LoggedItem {
+  decided_at: string;
+  decided_reason: string;
+  decided_by: string | null; // the agent that made the call for the owner
+  owner_said: string | null;
+}
+
 export interface MemoryView {
   tasks: Task[];
   handoffs: LoggedItem[]; // newest first
   decisions: LoggedItem[]; // in force (not superseded), newest first
   proposals: LoggedItem[]; // waiting for the owner, newest first
+  approved: ApprovedItem[]; // approved by the owner, newest decision first
   last_seq: number;
 }
 
@@ -291,6 +300,13 @@ export async function getState(db: Db, filters: StateFilters = {}): Promise<Memo
   const proposals = await db.prepare(`SELECT * FROM events p WHERE type = 'proposal_logged'
       AND NOT EXISTS (SELECT 1 FROM events d WHERE d.type = 'proposal_decided' AND json_extract(d.payload, '$.proposal_id') = p.id)
       ORDER BY seq DESC LIMIT ?`).bind(Math.min(limit, 20)).all<Row>();
+  // The first decision on a proposal counts. Approved ones, newest decision first.
+  const approved = await db.prepare(`SELECT p.*, d.at AS d_at, d.payload AS d_payload FROM events p
+      JOIN events d ON d.type = 'proposal_decided' AND json_extract(d.payload, '$.proposal_id') = p.id
+      WHERE p.type = 'proposal_logged'
+        AND d.seq = (SELECT MIN(f.seq) FROM events f WHERE f.type = 'proposal_decided' AND json_extract(f.payload, '$.proposal_id') = p.id)
+        AND json_extract(d.payload, '$.decision') = 'approved'
+      ORDER BY d.seq DESC LIMIT ?`).bind(Math.min(limit, 10)).all<Row>();
   const max = await db.prepare("SELECT COALESCE(MAX(seq), 0) AS m FROM events").first<{ m: number }>();
 
   return {
@@ -298,6 +314,10 @@ export async function getState(db: Db, filters: StateFilters = {}): Promise<Memo
     handoffs: handoffs.results.map(toItem),
     decisions: decisions.results.map(toItem),
     proposals: proposals.results.map(toItem),
+    approved: approved.results.map((r) => {
+      const d = JSON.parse(r.d_payload as string) as { reason?: string; override?: { by?: string; owner_said?: string } };
+      return { ...toItem(r), decided_at: r.d_at as string, decided_reason: d.reason ?? "", decided_by: d.override?.by ?? null, owner_said: d.override?.owner_said ?? null };
+    }),
     last_seq: max?.m ?? 0,
   };
 }
