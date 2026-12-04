@@ -1,6 +1,6 @@
 ---
 title: "Self-Improving Agents in Token Space — Agents That Learn by Updating Reviewed Context, Not Weights"
-lede: "kay-os agents should get better at Michael's work over time. Following Letta's approach, they learn by updating the text they start each session with, with a background pass proposing the updates and Michael approving them. The model's weights don't change."
+lede: "kay-os agents should get better at the owner's work over time. Following Letta's approach, they learn by updating the text they start each session with, with a background pass proposing the updates and the owner approving them. The model's weights don't change."
 date_created: 2026-12-04
 date_modified: 2026-12-04
 date_authored_initial_draft: 2026-12-04
@@ -17,7 +17,7 @@ summary: >-
   context, skills, and memories a session starts with, as Letta does. Three
   layers (approved context, the event log, searchable memories), a background
   "sleep-time" pass that proposes consolidations from the log, and an approval
-  gate so nothing becomes standing behaviour until Michael signs it off.
+  gate so nothing becomes standing behaviour until the owner signs it off.
   Weights are out of scope for now.
 ---
 
@@ -30,9 +30,9 @@ Michael asked for agent self-improvement in Letta's style. This is the proposal 
 | PR | What it fixes or adds | State |
 | --- | --- | --- |
 | #1 | Agent memory: event log, task state machine, MCP tools, hooks | Check with Michael |
-| #2 | Trust gaps in #1: agent-written text always marked, `michael` reserved, `override_claim` | Open for review |
+| #2 | Trust gaps in #1: agent-written text always marked, `owner` reserved, `override_claim` | Open for review |
 | #3 | This proposal: how agents improve, the Letta way | Proposal |
-| #4 | Proposals: agents suggest context and skill changes as events, Michael approves | Planned |
+| #4 | Proposals: agents suggest context and skill changes as events, the owner approves | Planned |
 | #5 | Sleep-time pass: a background agent reads the log and proposes consolidations | Planned |
 | #6 | Approved context loaded at session start, with an evaluation set | Planned |
 
@@ -71,10 +71,10 @@ way, so this proposal extends #1 and doesn't replace it.
 
 Letta lets the agent edit its own core memory directly. kay-os can't allow that.
 The archive holds email anyone can write, and `AGENTS.md` says nothing in memory
-counts as Michael asking. So:
+counts as the owner asking. So:
 
-1. **Agents propose, Michael approves.** A change to standing context or a skill
-   is logged as a proposal event. It does nothing until Michael approves it.
+1. **Agents propose, the owner approves.** A change to standing context or a skill
+   is logged as a proposal event. It does nothing until the owner approves it.
    Approved context is a file in `context-v/`, changed through a normal PR.
 2. **Proposals are untrusted text.** They come back inside the markers (#2), so
    a poisoned proposal can't instruct a reader.
@@ -83,7 +83,7 @@ counts as Michael asking. So:
 4. **Everything has a source and can be retracted.** A proposal names the events
    it came from. Rejecting or correcting one is a new event (#1).
 5. **Keep an evaluation set.** A change that becomes standing context is kept
-   only if it helps on tasks Michael has approved, and is reverted if not.
+   only if it helps on tasks the owner has approved, and is reverted if not.
 
 ## Weights
 
@@ -91,7 +91,7 @@ Out of scope for now. Changing weights is large, hard to inspect, and learns
 whatever is in its data, including anything poisoned. Letta's own research
 points the same way: learn in token space first. If it's ever worth revisiting,
 the first model would be small and narrow (for example a classifier that sorts
-mail), trained only on examples Michael has reviewed, with weights kept in R2 or
+mail), trained only on examples the owner has reviewed, with weights kept in R2 or
 on the laptop, not in git and not in the Worker.
 
 ## Risks
@@ -100,7 +100,7 @@ on the laptop, not in git and not in the Worker.
   approval gate.
 - **Drift.** Consolidation can lose detail or keep a wrong lesson. The log stays
   complete, so a bad summary can be rebuilt from it.
-- **Reward hacking.** An agent can game its own score. Michael's approved tasks
+- **Reward hacking.** An agent can game its own score. the owner's approved tasks
   define success, not the agent's.
 
 ## Open questions for Michael
