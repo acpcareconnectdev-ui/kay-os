@@ -36,6 +36,7 @@ Michael asked for agent self-improvement in Letta's style. This is the proposal 
 | #5 | Sleep-time pass: `get_events` and `/kay-reflect`, a read-and-propose pass | In the fork's `main`, so in upstream PR #1 |
 | #6 | Approved context loaded at session start, with an evaluation set | In the fork's `main`, so in upstream PR #1 |
 | #7 | Core memory with a size limit: a cap on what a session starts with, and approved summaries that replace old handoffs. This is the Letta standard: only a small core memory is always loaded, so the agent works within the context window it has, and everything else is fetched on demand (`get_events`, `recall`). | In the fork's `main`, so in upstream PR #1 |
+| #8 | Task lanes: `now`, `next`, `later`, so one thing is in focus and ideas are parked, not lost (an idea borrowed from Open Tools, an ADHD-friendly agent pack) | Open for review |
 
 
 #2 to #7 were built as branches, one on top of the other, and merged into

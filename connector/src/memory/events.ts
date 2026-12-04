@@ -8,7 +8,12 @@ export const TASK_EVENT_TYPES = [
   "task_blocked",
   "task_completed",
   "task_cancelled",
+  "task_moved",
 ] as const;
+
+/** Where a task sits in the owner's attention: being worked on, planned next, or parked for later. */
+export const LANES = ["now", "next", "later"] as const;
+export type Lane = (typeof LANES)[number];
 export const MEMORY_EVENT_TYPES = ["memory_remembered", "memory_corrected", "memory_forgotten"] as const;
 export const PROPOSAL_EVENT_TYPES = ["proposal_logged", "proposal_decided"] as const;
 export const EVENT_TYPES = [...TASK_EVENT_TYPES, "handoff_logged", "decision_logged", ...MEMORY_EVENT_TYPES, ...PROPOSAL_EVENT_TYPES] as const;
@@ -45,6 +50,7 @@ export const REQUIRED_PAYLOAD: Readonly<Record<EventType, readonly string[]>> = 
   task_blocked: ["reason"],
   task_completed: ["result"],
   task_cancelled: ["reason"],
+  task_moved: ["lane"],
   handoff_logged: ["summary"],
   decision_logged: ["decision", "why"],
   memory_remembered: ["text", "kind"],
@@ -96,6 +102,7 @@ export interface Task {
   superseded_by: string | null;
   blocked_reason: string | null;
   waiting_on: string | null;
+  lane: Lane;
 }
 
 export interface Decision {

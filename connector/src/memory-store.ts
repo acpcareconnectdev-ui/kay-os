@@ -54,6 +54,7 @@ function rowToTask(r: Row): Task {
     superseded_by: str(r.superseded_by),
     blocked_reason: str(r.blocked_reason),
     waiting_on: str(r.waiting_on),
+    lane: ((r.lane as string | null) ?? "next") as Task["lane"],
   };
 }
 
@@ -155,9 +156,9 @@ function insertEvent(db: Db, e: AgentEvent, seq: number, recordedAt: string): Db
 function upsertTask(db: Db, t: Task): DbStatement {
   return db
     .prepare(`INSERT OR REPLACE INTO tasks (id, state, holder, title, created_by, created_at, updated_at, last_event_id,
-      untrusted, reopens, superseded_by, blocked_reason, waiting_on) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      untrusted, reopens, superseded_by, blocked_reason, waiting_on, lane) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
     .bind(t.id, t.state, t.holder, t.title, t.created_by, t.created_at, t.updated_at, t.last_event_id,
-      t.untrusted ? 1 : 0, t.reopens, t.superseded_by, t.blocked_reason, t.waiting_on);
+      t.untrusted ? 1 : 0, t.reopens, t.superseded_by, t.blocked_reason, t.waiting_on, t.lane);
 }
 
 function upsertMemory(db: Db, m: Memory): DbStatement {

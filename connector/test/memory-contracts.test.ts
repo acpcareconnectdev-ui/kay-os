@@ -94,7 +94,7 @@ test("wiring: setup binds MEM, the name the Worker reads, to the migrations the 
   assert.equal(dir, "migrations-memory");
   const migrations = new URL(`../${dir}/`, import.meta.url);
   assert.ok(existsSync(migrations));
-  assert.deepEqual(readdirSync(migrations).sort(), ["0001_memory.sql", "0002_memories_recall.sql", "0003_archive_mark.sql"]);
+  assert.deepEqual(readdirSync(migrations).sort(), ["0001_memory.sql", "0002_memories_recall.sql", "0003_archive_mark.sql", "0004_task_lane.sql"]);
   const helper = readFileSync(new URL("./sqlite-db.ts", import.meta.url), "utf8");
   assert.match(helper, new RegExp(`\\.\\./${dir}/`), "the tests run the same migrations the deploy applies");
 });

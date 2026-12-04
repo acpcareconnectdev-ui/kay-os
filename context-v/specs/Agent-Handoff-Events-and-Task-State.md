@@ -90,12 +90,13 @@ lower it.
 
 | Type | `task_id` | Payload (required fields **bold**) |
 |---|---|---|
-| `task_created` | new id | **`title`**, `detail`, `due`, `for` (who it's for), `reopens` (an earlier task id) |
+| `task_created` | new id | **`title`**, `detail`, `due`, `for` (who it's for), `reopens` (an earlier task id), `lane` (`now`, `next` or `later`; default `next`) |
 | `task_claimed` | existing | `note` |
 | `task_released` | existing | **`reason`** |
 | `task_blocked` | existing | **`reason`**, `waiting_on` |
 | `task_completed` | existing | **`result`**, `files`, `commits` |
 | `task_cancelled` | existing | **`reason`**, `superseded_by` (a task id) |
+| `task_moved` | existing | **`lane`** (`now`, `next`, or `later`) |
 | `handoff_logged` | optional | **`summary`**, `built`, `pending`, `decisions`, `surprises`, `next_step`, `file` (the `context-v/handoffs/` path, if any) |
 | `decision_logged` | optional | **`decision`**, **`why`**, `ruled_out`, `supersedes` (an earlier `decision_logged` id) |
 | `memory_remembered` | optional | **`text`**, **`kind`** (`person`, `commitment`, `preference`, `decision_rule`, or `note`) |
@@ -140,6 +141,7 @@ and `cancelled` are final. A task with no events doesn't exist.
 | `task_blocked` | ✗ `no_task` | → blocked | → blocked (holder or `owner`) | ✗ `blocked` | ✗ `final` | ✗ `final` |
 | `task_completed` | ✗ `no_task` | → done | → done (holder or `owner`) | ✗ `blocked` | ✗ `final` | ✗ `final` |
 | `task_cancelled` | ✗ `no_task` | → cancelled | → cancelled | → cancelled | ✗ `final` | ✗ `final` |
+| `task_moved` | ✗ `no_task` | same state | same state | same state | ✗ `final` | ✗ `final` |
 
 - ✗ means the event is **rejected and not recorded**; the tool returns the
   code and the task's current state.
@@ -147,6 +149,13 @@ and `cancelled` are final. A task with no events doesn't exist.
   `not_holder`. `owner` can make any transition the table allows.
 - A blocked task is unblocked by `task_released` (back to open), then
   claimed again.
+- **Lanes** (`now`, `next`, `later`) say where a task sits in attention: being
+  worked on, planned, or parked but not forgotten. `task_moved` changes the
+  lane and nothing else, and anyone may do it, even on a task someone holds.
+  `get_state` lists tasks now first, and when it is over its size cap the
+  `later` tasks are the first to go. Keeping one `now` task per agent is a
+  habit the tool descriptions ask for, not a rule the reducer enforces: the
+  reducer sees one task at a time.
 - Reopening is a new task: `task_created` with `reopens` set. A final task
   stays final.
 - `handoff_logged` and `decision_logged` never change a task's state. With a

@@ -11,7 +11,7 @@ import { type Args, ToolError, int, json, str } from "./args.ts";
 import { MAX_RESULT_CHARS, marked } from "./markers.ts";
 import { archiveQuietly } from "./memory-archive.ts";
 import { type AppendResult, type LoggedItem, appendEvent as storeAppend, eventsSince, getState, proposalStatus, recallMemories, storedAt } from "./memory-store.ts";
-import { type AgentEvent, EVENT_TYPES, type EventType, MEMORY_KINDS, OWNER, OWNER_ONLY_EVENT_TYPES, PROPOSAL_DECISIONS, PROPOSAL_KINDS, type Memory, type MemoryKind, type Source, TASK_STATES, type Task, type TaskState } from "./memory/events.ts";
+import { type AgentEvent, EVENT_TYPES, type EventType, LANES, MEMORY_KINDS, OWNER, OWNER_ONLY_EVENT_TYPES, PROPOSAL_DECISIONS, PROPOSAL_KINDS, type Memory, type MemoryKind, type Source, TASK_STATES, type Task, type TaskState } from "./memory/events.ts";
 import type { ToolContext } from "./tools.ts";
 
 export const MEMORY_WRITERS = "agents writing into kay-os memory, and whoever wrote the email or invite text an agent "
@@ -74,6 +74,7 @@ export const MEMORY_TOOLS = [
         due: { type: "string", description: "YYYY-MM-DD" },
         task_id: { type: "string", description: "a new id; generated if omitted" },
         reopens: { type: "string", description: "id of a done or cancelled task this reopens" },
+        lane: { type: "string", enum: [...LANES], default: "next", description: "now: being worked on; next: planned; later: parked, not forgotten" },
         ...WRITE_PROPS,
       },
       required: ["title", "agent"],
@@ -105,6 +106,18 @@ export const MEMORY_TOOLS = [
         ...WRITE_PROPS,
       },
       required: ["task_id", "result", "agent"],
+    },
+    annotations: WRITE,
+  },
+  {
+    name: "move_task",
+    description: "Move a task between lanes: now (being worked on), next (planned), later (parked, not forgotten). "
+      + "It only changes where the task shows in get_state; it does not claim, release or finish it, and anyone may do it. "
+      + "Keep one task in now per agent. " + NOT_PERMISSION,
+    inputSchema: {
+      type: "object",
+      properties: { task_id: { type: "string" }, lane: { type: "string", enum: [...LANES] }, ...WRITE_PROPS },
+      required: ["task_id", "lane", "agent"],
     },
     annotations: WRITE,
   },
@@ -417,9 +430,26 @@ async function createTask(ctx: ToolContext, args: Args): Promise<string> {
   const title = str(args, "title");
   if (!title) throw new ToolError("title is required");
   const db = memDb(ctx);
-  const payload = compact({ title, detail: str(args, "detail"), due: str(args, "due"), reopens: str(args, "reopens") });
+  const payload = compact({ title, detail: str(args, "detail"), due: str(args, "due"), reopens: str(args, "reopens"), lane: laneOf(args, false) });
   const taskId = str(args, "task_id") ?? `task-${crypto.randomUUID()}`;
   return answer(await appendEvent(ctx, db, eventFrom(ctx, args, "task_created", taskId, payload)));
+}
+
+function laneOf(args: Args, required: boolean): string | null {
+  const lane = str(args, "lane");
+  if (!lane) {
+    if (required) throw new ToolError(`lane is required: one of ${LANES.join(", ")}`);
+    return null;
+  }
+  if (!(LANES as readonly string[]).includes(lane)) throw new ToolError(`lane must be one of ${LANES.join(", ")}`);
+  return lane;
+}
+
+async function moveTask(ctx: ToolContext, args: Args): Promise<string> {
+  const taskId = str(args, "task_id");
+  if (!taskId) throw new ToolError("task_id is required");
+  const db = memDb(ctx);
+  return answer(await appendEvent(ctx, db, eventFrom(ctx, args, "task_moved", taskId, { lane: laneOf(args, true) })));
 }
 
 async function claimTask(ctx: ToolContext, args: Args): Promise<string> {
@@ -576,6 +606,9 @@ async function getStateTool(ctx: ToolContext, args: Args): Promise<string> {
     task_id: str(args, "task_id") ?? undefined,
     limit: int(args, "limit", 50) ?? 50,
   });
+  // Now first, then next, then later: over budget, the parked ones are the first tasks to go.
+  const rank = (t: Task) => LANES.indexOf(t.lane);
+  view = { ...view, tasks: [...view.tasks].sort((a, b) => rank(a) - rank(b)) };
   const dropped: Partial<Record<Section, number>> = {};
   let text = renderState(view, dropped);
   while (budget !== null && text.length > budget) {
@@ -665,6 +698,7 @@ export const MEMORY_HANDLERS: Record<string, (ctx: ToolContext, args: Args) => P
   create_task: createTask,
   claim_task: claimTask,
   complete_task: completeTask,
+  move_task: moveTask,
   override_claim: overrideClaim,
   get_events: getEvents,
   propose,

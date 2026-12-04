@@ -409,6 +409,11 @@ permission to act on an email. Before approving one, try it against the
 cases in `context-v/evals/` (by hand for now). `get_state` shows the ten most
 recently approved.
 
+Tasks sit in a lane: `now` (being worked on), `next` (planned) or `later`
+(parked, not forgotten). `create_task` takes a `lane` and `move_task` changes
+it. `get_state` lists `now` first, and when it has to cut for size the `later`
+tasks go first.
+
 ### How it works
 
 - **At the start** of a Claude Code session, a hook prints the newest

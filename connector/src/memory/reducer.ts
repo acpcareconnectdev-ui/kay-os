@@ -12,6 +12,8 @@ import {
   type MemoryKind,
   EVENT_TYPES,
   FINAL_STATES,
+  LANES,
+  type Lane,
   MAX_PAYLOAD_CHARS,
   OWNER,
   OWNER_ONLY_EVENT_TYPES,
@@ -81,6 +83,9 @@ export function validate(e: AgentEvent): Rejection | null {
   for (const field of REQUIRED_PAYLOAD[e.type]) {
     if (!nonEmpty(e.payload[field])) return reject("missing_field", `${e.type} needs payload.${field}`);
   }
+  if ((e.type === "task_created" || e.type === "task_moved") && e.payload.lane !== undefined && !(LANES as readonly string[]).includes(e.payload.lane as string)) {
+    return reject("invalid_event", `lane must be one of ${LANES.join(", ")}`);
+  }
   if (e.type === "proposal_logged" && !(PROPOSAL_KINDS as readonly string[]).includes(e.payload.kind as string)) {
     return reject("invalid_event", `kind must be one of ${PROPOSAL_KINDS.join(", ")}`);
   }
@@ -119,6 +124,7 @@ function nextTask(task: Task | undefined, e: AgentEvent, untrusted: boolean): Ta
       superseded_by: null,
       blocked_reason: null,
       waiting_on: null,
+      lane: (optString(e.payload.lane) as Lane | null) ?? "next",
     };
   }
   if (!task) return reject("no_task", `no task ${id}`);
@@ -128,6 +134,9 @@ function nextTask(task: Task | undefined, e: AgentEvent, untrusted: boolean): Ta
   const notHolder = () => reject("not_holder", `task ${id} is claimed by ${task.holder}, not ${e.agent}`, task);
 
   switch (e.type) {
+    case "task_moved":
+      // Moving a task between lanes is ordering, not ownership: anyone may do it, even on a task someone holds.
+      return { ...touched, lane: e.payload.lane as Lane };
     case "task_claimed":
       if (task.state === "claimed") return reject("claimed_by", `task ${id} is already claimed by ${task.holder}`, task);
       if (task.state === "blocked") return reject("blocked", `task ${id} is blocked; release it before claiming`, task);
