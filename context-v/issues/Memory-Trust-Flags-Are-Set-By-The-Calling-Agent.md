@@ -90,12 +90,13 @@ tool or a server-side check), or drop the special case.
   whether text is marked.
 - Fields that name something (agent, session, ids) must be identifiers, so
   they can't carry sentences outside the markers.
-- `michael` is refused as an agent name. Michael's override is its own tool,
-  `override_claim`, which needs `by` (the calling agent) and `michael_said`,
-  and records both on the event.
-- It can't prove Michael said it: one sign-in serves every agent. It makes a
+- The reserved name is now a role, `owner` (the person the agents work for),
+  not a person's name, and it is refused as an agent name. The owner's override
+  is its own tool, `override_claim`, which needs `by` (the calling agent) and
+  `owner_said`, and records both on the event.
+- It can't prove the owner said it: one sign-in serves every agent. It makes a
   false claim visible in the log, not impossible. Proof would need a separate
-  credential for Michael.
+  credential for the owner.
 
 ## Also worth knowing
 

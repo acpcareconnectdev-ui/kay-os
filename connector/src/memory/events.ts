@@ -25,7 +25,7 @@ export type TaskState = (typeof TASK_STATES)[number];
 export const FINAL_STATES: readonly TaskState[] = ["done", "cancelled"];
 
 /** The agent name that may make any transition the table allows, whoever holds the claim. */
-export const MICHAEL = "michael";
+export const OWNER = "owner";
 
 /** Payload fields each type must carry, as non-empty strings. */
 export const REQUIRED_PAYLOAD: Readonly<Record<EventType, readonly string[]>> = {

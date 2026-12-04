@@ -118,11 +118,11 @@ test("one claim at a time: another agent can't claim, release, block, or complet
   assert.equal(ok(applyEvent(released, ev("task_claimed", { agent: OTHER }))).tasks[TASK].holder, OTHER);
 });
 
-test("michael can release, block, or complete a task another agent holds; anyone can cancel", () => {
+test("the owner can release, block, or complete a task another agent holds; anyone can cancel", () => {
   const s = stateWith("claimed");
-  assert.equal(ok(applyEvent(s, ev("task_released", { agent: "michael" }))).tasks[TASK].state, "open");
-  assert.equal(ok(applyEvent(s, ev("task_blocked", { agent: "michael" }))).tasks[TASK].state, "blocked");
-  assert.equal(ok(applyEvent(s, ev("task_completed", { agent: "michael" }))).tasks[TASK].state, "done");
+  assert.equal(ok(applyEvent(s, ev("task_released", { agent: "owner" }))).tasks[TASK].state, "open");
+  assert.equal(ok(applyEvent(s, ev("task_blocked", { agent: "owner" }))).tasks[TASK].state, "blocked");
+  assert.equal(ok(applyEvent(s, ev("task_completed", { agent: "owner" }))).tasks[TASK].state, "done");
   assert.equal(ok(applyEvent(s, ev("task_cancelled", { agent: OTHER }))).tasks[TASK].state, "cancelled");
 });
 

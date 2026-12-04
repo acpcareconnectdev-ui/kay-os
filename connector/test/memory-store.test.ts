@@ -127,7 +127,7 @@ test("getState filters tasks by state, holder, and id, and lists handoffs newest
   await must(db, ev("task_claimed"));
   await must(db, ev("task_created", { task_id: "task-2", payload: { title: "Plan M3" } }));
   await must(db, ev("task_created", { task_id: "task-3", payload: { title: "Old" } }));
-  await must(db, ev("task_completed", { task_id: "task-3", agent: "michael" }));
+  await must(db, ev("task_completed", { task_id: "task-3", agent: "owner" }));
   const h1 = ev("handoff_logged");
   const h2 = ev("handoff_logged", { task_id: "task-1", payload: { summary: "second" } });
   await must(db, h1);
@@ -167,7 +167,7 @@ test("rebuildFromEvents reproduces the tasks table exactly, and agrees with repl
     ev("task_released", { agent: "claude-app" }),
     ev("task_claimed", { agent: "claude-app" }),
     ev("task_completed", { agent: "claude-app" }),
-    ev("task_cancelled", { task_id: "task-2", agent: "michael", payload: { reason: "dup", superseded_by: "task-3" } }),
+    ev("task_cancelled", { task_id: "task-2", agent: "owner", payload: { reason: "dup", superseded_by: "task-3" } }),
     ev("task_created", { task_id: "task-3", payload: { title: "Plan M3 again", reopens: "task-2" } }),
   ]) await must(db, e);
   const current = (await db.prepare("SELECT * FROM tasks ORDER BY id").all()).results;
