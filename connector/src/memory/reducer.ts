@@ -14,6 +14,7 @@ import {
   FINAL_STATES,
   MAX_PAYLOAD_CHARS,
   OWNER,
+  OWNER_ONLY_EVENT_TYPES,
   PROPOSAL_DECISIONS,
   PROPOSAL_KINDS,
   type MemoryState,
@@ -82,6 +83,11 @@ export function validate(e: AgentEvent): Rejection | null {
   }
   if (e.type === "proposal_logged" && !(PROPOSAL_KINDS as readonly string[]).includes(e.payload.kind as string)) {
     return reject("invalid_event", `kind must be one of ${PROPOSAL_KINDS.join(", ")}`);
+  }
+  // Only the owner decides: decide_proposal records the decision under OWNER, and log_event refuses the type.
+  // Checked here too, so no other path into the log can record an agent's own decision.
+  if (OWNER_ONLY_EVENT_TYPES.includes(e.type) && e.agent !== OWNER) {
+    return reject("invalid_event", `${e.type} is recorded only as the owner's decision`);
   }
   if (e.type === "proposal_decided" && !(PROPOSAL_DECISIONS as readonly string[]).includes(e.payload.decision as string)) {
     return reject("invalid_event", `decision must be one of ${PROPOSAL_DECISIONS.join(", ")}`);

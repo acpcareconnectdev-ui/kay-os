@@ -22,6 +22,8 @@ function ev(type: EventType, over: Partial<AgentEvent> = {}): AgentEvent {
     memory_remembered: { text: "Prefers mornings for calls", kind: "preference" },
     memory_corrected: { memory_id: "m-1", text: "Prefers afternoons for calls", reason: "he said so" },
     memory_forgotten: { memory_id: "m-1", reason: "no longer true" },
+    proposal_logged: { kind: "rule", title: "Check the id first", body: "Look up the database id before claiming" },
+    proposal_decided: { proposal_id: "p-1", decision: "approved", reason: "useful" },
   };
   return {
     id: `ev-${n}`,

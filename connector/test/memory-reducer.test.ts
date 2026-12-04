@@ -32,6 +32,8 @@ function ev(type: EventType, over: Partial<AgentEvent> = {}): AgentEvent {
     memory_remembered: { text: "Prefers mornings for calls", kind: "preference" },
     memory_corrected: { memory_id: "m-1", text: "Prefers afternoons for calls", reason: "he said so" },
     memory_forgotten: { memory_id: "m-1", reason: "no longer true" },
+    proposal_logged: { kind: "rule", title: "Check the id first", body: "Look up the database id before claiming" },
+    proposal_decided: { proposal_id: "p-1", decision: "approved", reason: "useful" },
   };
   return {
     id: `e${n}`,
@@ -273,4 +275,12 @@ test("replay sorts by seq when every event has one, and keeps the given order ot
   assert.deepEqual(replay([...log].reverse()).state, replay(log).state);
   const unsequenced = log.map((e) => ({ ...e, seq: undefined }));
   assert.notDeepEqual(replay([...unsequenced].reverse()).state, replay(log).state, "without seq, the given order is the order");
+});
+
+test("only the owner's decision on a proposal enters the log, whatever path it comes by", () => {
+  const byAgent = applyEvent(EMPTY_STATE, ev("proposal_decided", { agent: HOLDER, seq: 1 }));
+  assert.equal(byAgent.ok, false);
+  assert.equal(!byAgent.ok && byAgent.reason, "invalid_event");
+  assert.equal(applyEvent(EMPTY_STATE, ev("proposal_decided", { agent: "owner", seq: 1 })).ok, true);
+  assert.equal(applyEvent(EMPTY_STATE, ev("proposal_logged", { agent: HOLDER, seq: 1 })).ok, true, "anyone may propose");
 });
