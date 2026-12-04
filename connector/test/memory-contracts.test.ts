@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { EVENT_TYPES, MEMORY_KINDS, REQUIRED_PAYLOAD, SOURCE_KINDS, TASK_STATES } from "../src/memory/events.ts";
 import { MEMORY_HANDLERS, MEMORY_TOOLS } from "../src/memory-tools.ts";
-import { patchWrangler } from "../scripts/memory-setup.ts";
+import { BUCKET, patchWrangler } from "../scripts/memory-setup.ts";
 
 // The memory's data contracts, held in one place. Each side of a contract is a different file: the
 // spec people read, the code that enforces it, and the producers that write events (the
@@ -94,7 +94,19 @@ test("wiring: setup binds MEM, the name the Worker reads, to the migrations the 
   assert.equal(dir, "migrations-memory");
   const migrations = new URL(`../${dir}/`, import.meta.url);
   assert.ok(existsSync(migrations));
-  assert.deepEqual(readdirSync(migrations).sort(), ["0001_memory.sql", "0002_memories_recall.sql"]);
+  assert.deepEqual(readdirSync(migrations).sort(), ["0001_memory.sql", "0002_memories_recall.sql", "0003_archive_mark.sql"]);
   const helper = readFileSync(new URL("./sqlite-db.ts", import.meta.url), "utf8");
   assert.match(helper, new RegExp(`\\.\\./${dir}/`), "the tests run the same migrations the deploy applies");
+});
+
+test("wiring: setup binds MEM_ARCHIVE to the bucket, the Worker passes it on, and the restore names the setup's database", () => {
+  const index = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
+  assert.match(index, /MEM_ARCHIVE\?: R2AddOnlyBucket/);
+  assert.match(index, /memArchive: env\.MEM_ARCHIVE && fromR2\(env\.MEM_ARCHIVE\)/);
+  const bound = patchWrangler(readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8"), "00000000-0000-0000-0000-000000000001");
+  assert.match(bound, new RegExp(`"binding": "MEM_ARCHIVE", "bucket_name": "${BUCKET}"`));
+  const restore = readFileSync(new URL("../scripts/memory-restore.ts", import.meta.url), "utf8");
+  assert.match(restore, /import \{ DATABASE \} from "\.\/memory-setup\.ts"/);
+  // The archive module's key format is the one the restore reads back.
+  assert.match(SPEC, /events\/<seq, 12 digits>-<id>\.json/);
 });

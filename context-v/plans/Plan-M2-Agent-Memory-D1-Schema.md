@@ -1,14 +1,14 @@
 ---
 title: "Plan M2 — The Agent Memory Database"
-lede: "A new D1 database holds the event log, written only by appending, and everything else in it can be rebuilt from that log."
+lede: "A new D1 database holds the event log, written only by appending, with every event copied to R2 so the database can always be rebuilt."
 date_created: 2026-12-02
-date_modified: 2026-12-03
+date_modified: 2026-12-04
 authors:
   - Andrea Capera
 augmented_with:
   - Claude Code on Claude Opus 5.5
 at_semantic_version: 0.0.0.1
-status: Implementing
+status: Implemented
 site_uuid: 6710b6cb-b69b-4782-b468-373f4c6cf9ea
 hex_code: dafzmq
 summary: >-
@@ -25,11 +25,16 @@ type: Plans
 
 Spec: [[Agent-Handoff-Events-and-Task-State]]. Needs [[Plan-M1-Event-Replay-Module]].
 
-> **As built:** the database, its append-only triggers, the store
-> (`connector/src/memory-store.ts`), and `rebuildFromEvents()` are built and
-> tested; the binding is `MEM`, and `connector/scripts/memory-setup.ts` sets it
-> up. **Not built yet:** the R2 copy (`kay-os-memory`, `archive_mark`) and a
-> rebuild from R2. D1's 30-day point-in-time restore covers recovery until then.
+> **As built:** all of it. The database, its append-only triggers, the store
+> (`connector/src/memory-store.ts`), and `rebuildFromEvents()`; binding `MEM`.
+> The R2 copy is `connector/src/memory-archive.ts`, binding `MEM_ARCHIVE`
+> (not `MEMORY_ARCHIVE`), with `archive_mark` in migration
+> `0003_archive_mark.sql`. The copy runs after the answer is sent (the
+> Worker's `waitUntil`). The rebuild from R2 is
+> `connector/scripts/memory-restore.ts` (TypeScript, like the other connector
+> scripts, not Python): it writes SQL for `wrangler d1 execute` rather than
+> pushing rows itself. `connector/scripts/memory-setup.ts` creates the
+> database and the bucket and binds both.
 
 ## Goal
 

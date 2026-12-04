@@ -9,6 +9,7 @@
 // - The call log gets ids, types, and states, never titles or payload text (memoryLogArgs).
 import { type Args, ToolError, int, json, str } from "./args.ts";
 import { MAX_RESULT_CHARS, marked } from "./markers.ts";
+import { archiveQuietly } from "./memory-archive.ts";
 import { type AppendResult, type LoggedItem, appendEvent as storeAppend, getState, recallMemories, storedAt } from "./memory-store.ts";
 import { type AgentEvent, EVENT_TYPES, type EventType, MEMORY_KINDS, type Memory, type MemoryKind, MICHAEL, type Source, TASK_STATES, type Task, type TaskState } from "./memory/events.ts";
 import type { ToolContext } from "./tools.ts";
@@ -277,7 +278,14 @@ function splitItem(item: LoggedItem, held: Record<string, unknown>) {
 /** Append, keeping a retry's original time: the same id and content must match what was stored. */
 async function appendEvent(ctx: ToolContext, db: NonNullable<ToolContext["mem"]>, e: AgentEvent): Promise<AppendResult> {
   const at = await storedAt(db, e.id);
-  return storeAppend(db, at ? { ...e, at } : e, () => isoNow(ctx));
+  const r = await storeAppend(db, at ? { ...e, at } : e, () => isoNow(ctx));
+  // Copy what's new to R2 after the answer is sent; a failure is retried after the next append.
+  if (r.ok && ctx.memArchive) {
+    const copy = archiveQuietly(db, ctx.memArchive);
+    if (ctx.defer) ctx.defer(copy);
+    else await copy;
+  }
+  return r;
 }
 
 function answer(r: AppendResult): string {
