@@ -32,7 +32,7 @@ Michael asked for agent self-improvement in Letta's style. This is the proposal 
 | #1 | Agent memory: event log, task state machine, MCP tools, hooks | Check with Michael |
 | #2 | Trust gaps in #1: agent-written text always marked, `owner` reserved, `override_claim` | Open for review |
 | #3 | This proposal: how agents improve, the Letta way | Proposal |
-| #4 | Proposals: agents suggest context and skill changes as events, the owner approves | Planned |
+| #4 | Proposals: agents suggest context and skill changes as events, the owner approves | Open for review |
 | #5 | Sleep-time pass: a background agent reads the log and proposes consolidations | Planned |
 | #6 | Approved context loaded at session start, with an evaluation set | Planned |
 
