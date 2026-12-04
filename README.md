@@ -375,7 +375,7 @@ From `connector/`:
 
 ```bash
 node scripts/memory-setup.ts --dry-run   # shows what it will do; changes nothing
-node scripts/memory-setup.ts             # creates the database, binds it, migrates, deploys
+node scripts/memory-setup.ts             # creates the database and its R2 copy, binds them, migrates, deploys
 ```
 
 It uses `cf.sh` like every other deploy, is safe to rerun, and edits
@@ -410,9 +410,28 @@ another agent holds. Agents use it only when you say so.
   Anything copied from email stays untrusted and comes back inside the
   connector's markers. The design and its v1 decisions are in
   `context-v/specs/Agent-Handoff-Events-and-Task-State.md`.
+- **The backup**: every event is also copied, add-only, to the R2 bucket
+  `kay-os-memory` (binding `MEM_ARCHIVE`), one JSON file per event, after the
+  answer is sent. A copy that fails is retried after the next write and never
+  fails the tool call.
+
+### If the memory database is ever lost
+
+D1 can restore itself to any point in the last 30 days (Time Travel). Past
+that, rebuild it from the R2 copy:
+
+1. Download the bucket's `events/` folder to a folder **outside** any git
+   checkout (the Cloudflare dashboard, or any S3 tool).
+2. From `connector/`:
+   `node scripts/memory-restore.ts <that folder> --out <file.sql outside the checkout>`.
+   It checks that no event is missing and writes one SQL file.
+3. Run the commands it prints: `node scripts/memory-setup.ts` (makes sure
+   the database exists), then `./cf.sh d1 execute kay-os-agent-memory --remote --file <file.sql>`,
+   then delete the file. The load refuses to run if the database already has events.
 
 Tests: `cd connector && pnpm test` (the memory tests are
 `test/memory-*.test.ts`; `memory-contracts.test.ts` checks the spec, the tool
 schemas, `/kay-handoff`, and the hooks against each other;
 `memory-setup.test.ts` runs the setup against a fake `cf.sh`, never
-Cloudflare) and `python3 -m unittest scripts/test_session_hooks.py`.
+Cloudflare; `memory-archive.test.ts` and `memory-restore.test.ts` copy to a
+fake bucket and restore from it) and `python3 -m unittest scripts/test_session_hooks.py`.

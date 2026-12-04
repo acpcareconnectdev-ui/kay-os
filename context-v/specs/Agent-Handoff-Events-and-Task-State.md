@@ -2,7 +2,7 @@
 title: "Agent Handoff Events and Task State — One Append-Only Log Every Agent Writes and Reads"
 lede: "Agents working for Michael pick up tasks, hand off, and log decisions in one append-only event log. A task's state is whatever the log says it is, replayed from the start, and nothing in it is ever permission to act."
 date_created: 2026-12-02
-date_modified: 2026-12-03
+date_modified: 2026-12-04
 date_authored_initial_draft: 2026-12-02
 date_authored_current_draft: 2026-12-02
 authors:
@@ -199,15 +199,15 @@ A rejected event is an answer, not a tool error: the tool returns
 
 | Where | What | Notes |
 |---|---|---|
-| D1 `kay-os-agent-memory`, binding `MEM` | `events` (the log), `tasks` (derived), `memories` (derived), `memories_fts` (keyword search over every memory version, ranked by bm25) | Own database and migrations (`connector/migrations-memory/`). Triggers refuse any `UPDATE` or `DELETE` on `events`. Only `src/memory-store.ts` writes it, and a test checks that no other file does. |
-| Rebuild | `rebuildFromEvents()` in `src/memory-store.ts` empties `tasks`, `memories`, and `memories_fts` and replays every event in `seq` order | Tested: a rebuild reproduces the tables exactly. |
-| Setup | `node connector/scripts/memory-setup.ts` | Creates the database, binds `MEM`, applies the migrations, deploys. Without `MEM` the connector runs as before and doesn't list the memory tools. |
+| D1 `kay-os-agent-memory`, binding `MEM` | `events` (the log), `tasks` (derived), `memories` (derived), `memories_fts` (keyword search over every memory version, ranked by bm25), `archive_mark` (last `seq` copied to R2) | Own database and migrations (`connector/migrations-memory/`). Triggers refuse any `UPDATE` or `DELETE` on `events`. Only `src/memory-store.ts` writes it, and a test checks that no other file does. |
+| R2 `kay-os-memory`, binding `MEM_ARCHIVE` | One JSON object per event: `events/<seq, 12 digits>-<id>.json`, the `events` row exactly as stored | Add-only: `src/memory-archive.ts` only checks and adds; an object that exists is never rewritten, and nothing deletes (a test checks no source file calls `delete`, and only this one calls `put`). After each accepted append, once the answer is sent, the connector copies every event past `archive_mark` and moves the mark forward one event at a time. A failed copy never fails the tool call; it is retried after the next append. Its own bucket, so memory and mail never share permissions. |
+| Rebuild the derived tables | `rebuildFromEvents()` in `src/memory-store.ts` empties `tasks`, `memories`, and `memories_fts` and replays every event in `seq` order | Tested: a rebuild reproduces the tables exactly. |
+| Restore from R2 | `node connector/scripts/memory-restore.ts <downloaded events folder> --out <file.sql>` | Checks every object (its name matches what's inside, no `seq` missing), replays, and writes SQL that loads an empty `kay-os-agent-memory`, then prints the `cf.sh d1 execute` command. The SQL's first statement stops the load if the log isn't empty. The file holds memory text, so the script refuses to write it inside a git checkout. Tested: the loaded database equals the one copied. |
+| Setup | `node connector/scripts/memory-setup.ts` | Creates the database and the bucket, binds `MEM` and `MEM_ARCHIVE`, applies the migrations, deploys. Without `MEM` the connector runs as before and doesn't list the memory tools; without `MEM_ARCHIVE` events stay in D1 only. |
 
-D1 is the store and the place where transitions are checked. D1 keeps 30
-days of point-in-time restore (Time Travel). **Not built yet:** an add-only
-copy of each event to an R2 bucket `kay-os-memory`, as a record outside D1
-(Plan M2 describes it). When it's added, it gets its own bucket, so memory
-and mail never share permissions.
+D1 is the store and the place where transitions are checked; it also keeps
+30 days of point-in-time restore (Time Travel). R2 is the record D1 can be
+rebuilt from, kept forever like raw mail. Nothing reads R2 in normal use.
 
 ## Answers to the stub's open questions
 
@@ -253,7 +253,7 @@ new decision, and the code follows.
 ## Plans
 
 - [[Plan-M1-Event-Replay-Module]]: the pure module (validate, transition, replay).
-- [[Plan-M2-Agent-Memory-D1-Schema]]: the D1 database, the append-only store, and the rebuild (the R2 copy is not built yet).
+- [[Plan-M2-Agent-Memory-D1-Schema]]: the D1 database, the append-only store, the R2 copy, and the restore.
 - [[Plan-M3-Task-and-Handoff-MCP-Tools]]: the connector tools.
 - [[Plan-M4-Session-Hooks-Log-Handoffs]]: Claude Code sessions read open tasks and log handoffs.
 - [[Plan-M5-Memories-and-Recall]]: search the log and the "what's in flight" view.

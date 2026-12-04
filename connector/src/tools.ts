@@ -9,6 +9,7 @@ import type { CalendarWriter } from "./calendar-write.ts";
 import { LINK_TTL_SECONDS, signTicket } from "./files.ts";
 import type { GoogleConfig } from "./google.ts";
 import type { Db } from "./db.ts";
+import type { ArchiveBucket } from "./memory-archive.ts";
 import { marked } from "./markers.ts";
 import { MEMORY_HANDLERS } from "./memory-tools.ts";
 import { MAX_EML_BYTES, bodyText, cutBody, parse } from "./mime.ts";
@@ -97,6 +98,10 @@ export interface ToolContext {
   calendarWriter?: CalendarWriter;
   /** Agent memory (D1 kay-os-agent-memory), written only through memory-store.ts. Unset: the memory tools refuse. */
   mem?: Db;
+  /** The add-only R2 copy of the memory log (kay-os-memory). Unset: events stay in D1 only. */
+  memArchive?: ArchiveBucket;
+  /** Runs work after the answer is sent (the Worker's waitUntil). */
+  defer?: (p: Promise<unknown>) => void;
   /** Extra fields for this call's log row, e.g. the id of an event created. */
   logged: Record<string, unknown>;
 }

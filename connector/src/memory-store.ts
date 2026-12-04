@@ -1,7 +1,8 @@
 // The agent memory database (MEM, kay-os-agent-memory): append an event and update the task it
 // changes in one batch, read the current state, and rebuild the derived tables from the log.
 // Every decision about what an event means is the reducer's (memory/reducer.ts); this file only
-// loads what the reducer needs and writes what it returns. It never touches INDEX, LOG, or R2.
+// loads what the reducer needs and writes what it returns. It never touches INDEX, LOG, or R2:
+// memory-archive.ts copies events to R2, and this file keeps its mark and restores from its copies.
 import type { Db, DbStatement } from "./db.ts";
 import {
   type AgentEvent,
@@ -12,6 +13,7 @@ import {
   MEMORY_EVENT_TYPES,
   type MemoryState,
   type RejectReason,
+  type Source,
   type Task,
   type TaskState,
   TASK_EVENT_TYPES,
@@ -313,16 +315,96 @@ export async function allEvents(db: Db): Promise<AgentEvent[]> {
 export async function rebuildFromEvents(db: Db): Promise<{ events: number; tasks: number; memories: number; rejected: { id: string; reason: string }[] }> {
   const events = await allEvents(db);
   const { state, rejected } = replay(events);
-  const tasks = Object.values(state.tasks);
-  const memories = Object.values(state.memories);
-  await db.batch([
+  await db.batch(derivedWrites(db, state));
+  return {
+    events: events.length, tasks: Object.keys(state.tasks).length, memories: Object.keys(state.memories).length,
+    rejected: rejected.map(({ id, reason }) => ({ id, reason })),
+  };
+}
+
+/** Empty the derived tables and write them again from a replayed state. */
+function derivedWrites(db: Db, state: MemoryState): DbStatement[] {
+  return [
     db.prepare("DELETE FROM tasks"),
-    ...tasks.map((t) => upsertTask(db, t)),
+    ...Object.values(state.tasks).map((t) => upsertTask(db, t)),
     db.prepare("DELETE FROM memories"),
     db.prepare("DELETE FROM memories_fts"),
-    ...memories.flatMap((m) => [upsertMemory(db, m), indexMemory(db, m)]),
-  ]);
-  return { events: events.length, tasks: tasks.length, memories: memories.length, rejected: rejected.map(({ id, reason }) => ({ id, reason })) };
+    ...Object.values(state.memories).flatMap((m) => [upsertMemory(db, m), indexMemory(db, m)]),
+  ];
+}
+
+// ---- The R2 copy: its mark, and a restore from its objects ----
+
+/** An events row exactly as stored. The R2 copy holds one per object; a restore inserts it back unchanged. */
+export interface EventRow {
+  seq: number;
+  id: string;
+  at: string;
+  recorded_at: string;
+  agent: string;
+  session: string;
+  type: string;
+  task_id: string | null;
+  payload: Record<string, unknown>;
+  sources: Source[];
+  untrusted: boolean;
+  fingerprint: string;
+}
+
+const toEventRow = (r: Row): EventRow => ({
+  seq: r.seq as number,
+  id: r.id as string,
+  at: r.at as string,
+  recorded_at: r.recorded_at as string,
+  agent: r.agent as string,
+  session: r.session as string,
+  type: r.type as string,
+  task_id: str(r.task_id),
+  payload: JSON.parse(r.payload as string) as Record<string, unknown>,
+  sources: JSON.parse(r.sources as string) as Source[],
+  untrusted: Boolean(r.untrusted),
+  fingerprint: r.fingerprint as string,
+});
+
+/** Every event with seq <= this is in R2. */
+export async function archiveMark(db: Db): Promise<number> {
+  return (await db.prepare("SELECT seq FROM archive_mark WHERE id = 1").first<{ seq: number }>())?.seq ?? 0;
+}
+
+/** The events past `seq`, oldest first, as rows to copy. */
+export async function eventsAfter(db: Db, seq: number, limit: number): Promise<EventRow[]> {
+  return (await db.prepare("SELECT * FROM events WHERE seq > ? ORDER BY seq LIMIT ?").bind(seq, limit).all<Row>()).results.map(toEventRow);
+}
+
+/** Move the mark to `seq`. It only moves forward, so two connectors copying at once can't move it back. */
+export function markArchived(db: Db, seq: number): DbStatement {
+  return db
+    .prepare("INSERT INTO archive_mark (id, seq) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET seq = excluded.seq WHERE excluded.seq > archive_mark.seq")
+    .bind(seq);
+}
+
+/**
+ * The statements that load an empty memory database from the R2 copy's rows (memory-archive.ts
+ * readArchive checks them first): a guard that fails if the log isn't empty, every row as it was,
+ * the derived tables by replay, and the mark at the last row, since all of them are in R2 already.
+ * Run as one batch, or rendered to SQL for `wrangler d1 execute --file` (scripts/memory-restore.ts).
+ */
+export function restoreStatements(db: Db, rows: EventRow[]): DbStatement[] {
+  const events: AgentEvent[] = rows.map((r) => ({ ...r, type: r.type as AgentEvent["type"] }));
+  const { state } = replay(events);
+  return [
+    // json() of text that isn't JSON raises, which stops the batch before anything is written.
+    db.prepare("SELECT CASE WHEN EXISTS (SELECT 1 FROM events) THEN json('restore needs an empty events table') END"),
+    ...rows.map((r) =>
+      db
+        .prepare(`INSERT INTO events (seq, id, at, recorded_at, agent, session, type, task_id, payload, sources, untrusted, fingerprint)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .bind(r.seq, r.id, r.at, r.recorded_at, r.agent, r.session, r.type, r.task_id, JSON.stringify(r.payload),
+          JSON.stringify(r.sources), r.untrusted ? 1 : 0, r.fingerprint),
+    ),
+    ...derivedWrites(db, state),
+    markArchived(db, rows.length ? rows[rows.length - 1].seq : 0),
+  ];
 }
 
 export interface RecallFilters {

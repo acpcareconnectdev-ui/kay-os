@@ -1,14 +1,16 @@
-// Turn on the agent memory in one command: create the D1 database kay-os-agent-memory (or find it),
-// bind it as MEM in wrangler.jsonc with its real id, apply migrations-memory/, and deploy.
+// Turn on the agent memory in one command: create the D1 database kay-os-agent-memory and the R2
+// bucket kay-os-memory (or find them), bind them as MEM and MEM_ARCHIVE in wrangler.jsonc, apply
+// migrations-memory/, and deploy.
 //   node scripts/memory-setup.ts            # from connector/
 //   node scripts/memory-setup.ts --dry-run  # say what would happen; change nothing
 // Every Cloudflare call goes through cf.sh, so credentials come from where they always do and are
-// never printed. Safe to rerun: an existing database is reused and an existing MEM entry updated.
+// never printed. Safe to rerun: an existing database or bucket is reused and an existing MEM entry updated.
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 export const DATABASE = "kay-os-agent-memory";
+export const BUCKET = "kay-os-memory";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The id of `name` in `wrangler d1 list --json` output, or null. */
@@ -36,14 +38,27 @@ const memBlock = (id: string) => `    {
       "migrations_dir": "migrations-memory"
     }`;
 
-/** wrangler.jsonc with MEM bound to `id`: the id replaced if MEM is there, else the entry added after LOG. */
+/** wrangler.jsonc with MEM bound to `id` (the id replaced if MEM is there, else the entry added after
+ * LOG) and MEM_ARCHIVE bound to the bucket (added after MAIL if it isn't there). */
 export function patchWrangler(text: string, id: string): string {
   if (!UUID.test(id)) throw new Error(`not a database id: ${id}`);
   const existing = /("binding":\s*"MEM",\s*"database_name":\s*"kay-os-agent-memory",\s*"database_id":\s*")[^"]*(")/;
-  if (existing.test(text)) return text.replace(existing, `$1${id}$2`);
-  const log = /("binding":\s*"LOG",[\s\S]*?"migrations_dir":\s*"migrations"\s*\n\s*\})/;
-  if (!log.test(text)) throw new Error("wrangler.jsonc has no LOG entry to put MEM after");
-  return text.replace(log, `$1,\n${memBlock(id)}`);
+  let out: string;
+  if (existing.test(text)) out = text.replace(existing, `$1${id}$2`);
+  else {
+    const log = /("binding":\s*"LOG",[\s\S]*?"migrations_dir":\s*"migrations"\s*\n\s*\})/;
+    if (!log.test(text)) throw new Error("wrangler.jsonc has no LOG entry to put MEM after");
+    out = text.replace(log, `$1,\n${memBlock(id)}`);
+  }
+  if (/"binding":\s*"MEM_ARCHIVE"/.test(out)) return out;
+  const mail = /(\{\s*"binding":\s*"MAIL",\s*"bucket_name":\s*"kay-os-mail"\s*\})/;
+  if (!mail.test(out)) throw new Error("wrangler.jsonc has no MAIL bucket to put MEM_ARCHIVE after");
+  return out.replace(mail, `$1, { "binding": "MEM_ARCHIVE", "bucket_name": "${BUCKET}" }`);
+}
+
+/** Whether `wrangler r2 bucket list` output names the bucket (it prints `name: <bucket>` lines). */
+export function hasBucket(listText: string, name = BUCKET): boolean {
+  return new RegExp(`(^|[\\s"'])${name.replace(/[-]/g, "\\-")}([\\s"',]|$)`, "m").test(listText);
 }
 
 type Run = (args: string[], opts?: { capture?: boolean }) => { status: number; stdout: string };
@@ -64,34 +79,43 @@ export function setup(options: { run: Run; wranglerPath: string; dryRun: boolean
   };
 
   let id = list();
-  if (id) log(`1/4 ${DATABASE} exists: ${id}`);
+  if (id) log(`1/5 ${DATABASE} exists: ${id}`);
   else if (dryRun) {
-    log(`1/4 would create ${DATABASE}`);
+    log(`1/5 would create ${DATABASE}`);
     id = "00000000-0000-0000-0000-000000000000";
   } else {
-    log(`1/4 creating ${DATABASE}`);
+    log(`1/5 creating ${DATABASE}`);
     if (run(["d1", "create", DATABASE]).status !== 0) throw new Error(`couldn't create ${DATABASE}`);
     id = list();
     if (!id) throw new Error(`${DATABASE} was created but isn't in the list yet; rerun this script`);
   }
 
+  const buckets = run(["r2", "bucket", "list"], { capture: true });
+  if (buckets.status !== 0) throw new Error("couldn't list R2 buckets");
+  if (hasBucket(buckets.stdout)) log(`2/5 ${BUCKET} exists`);
+  else if (dryRun) log(`2/5 would create the R2 bucket ${BUCKET}`);
+  else {
+    log(`2/5 creating the R2 bucket ${BUCKET}`);
+    if (run(["r2", "bucket", "create", BUCKET]).status !== 0) throw new Error(`couldn't create ${BUCKET}`);
+  }
+
   const before = readFileSync(wranglerPath, "utf8");
   const after = patchWrangler(before, id);
-  if (after === before) log("2/4 wrangler.jsonc already binds MEM to it");
-  else if (dryRun) log("2/4 would bind MEM in wrangler.jsonc");
+  if (after === before) log("3/5 wrangler.jsonc already binds MEM and MEM_ARCHIVE");
+  else if (dryRun) log("3/5 would bind MEM and MEM_ARCHIVE in wrangler.jsonc");
   else {
     writeFileSync(wranglerPath, after);
-    log("2/4 bound MEM in wrangler.jsonc (commit this change)");
+    log("3/5 bound MEM and MEM_ARCHIVE in wrangler.jsonc (commit this change)");
   }
 
   if (dryRun) {
-    log(`3/4 would apply migrations-memory/ to ${DATABASE} (remote)`);
-    log("4/4 would deploy the connector");
+    log(`4/5 would apply migrations-memory/ to ${DATABASE} (remote)`);
+    log("5/5 would deploy the connector");
     return id;
   }
-  log(`3/4 applying migrations-memory/ to ${DATABASE}`);
+  log(`4/5 applying migrations-memory/ to ${DATABASE}`);
   if (run(["d1", "migrations", "apply", DATABASE, "--remote"]).status !== 0) throw new Error("migrations failed; fix and rerun");
-  log("4/4 deploying the connector");
+  log("5/5 deploying the connector");
   if (run(["deploy"]).status !== 0) throw new Error("deploy failed; fix and rerun");
   log("done: the memory tools are listed once Claude reconnects to the connector");
   return id;

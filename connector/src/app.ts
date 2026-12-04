@@ -11,6 +11,7 @@ import { CalendarWriter } from "./calendar-write.ts";
 import { serveFile } from "./files.ts";
 import type { GoogleConfig } from "./google.ts";
 import { logCall, type LogEntry } from "./log.ts";
+import type { ArchiveBucket } from "./memory-archive.ts";
 import { MEMORY_TOOLS, MEMORY_TOOL_NAMES, memoryLogArgs } from "./memory-tools.ts";
 import { HANDLERS, TOOLS, ToolError } from "./tools.ts";
 import { ReadOnlyIndex, ReadOnlyMail, type ReadBucket } from "./store.ts";
@@ -41,6 +42,8 @@ export interface Deps {
   log?: Db;
   /** Agent memory (D1 kay-os-agent-memory). Unset: the memory tools aren't listed, and refuse if called. */
   mem?: Db;
+  /** The add-only R2 copy of the memory log (kay-os-memory). Unset: events stay in D1 only. */
+  memArchive?: ArchiveBucket;
   auth: AuthConfig;
   jwks: JwksCache;
   fileLinkKey?: string;
@@ -109,6 +112,8 @@ async function callTool(deps: Deps, sub: string, params: Record<string, unknown>
     google: deps.google,
     calendarWriter: new CalendarWriter(deps.index),
     mem: deps.mem,
+    memArchive: deps.mem ? deps.memArchive : undefined,
+    defer: deps.defer,
     logged: {} as Record<string, unknown>,
   };
   // What create_event made goes first, so the 2,000-character cut never takes it.
