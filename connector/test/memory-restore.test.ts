@@ -8,7 +8,7 @@ import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { renderRestore, restore } from "../scripts/memory-restore.ts";
 import { readArchive } from "../src/memory-archive.ts";
-import { connector } from "./fixtures.ts";
+import { connector, memoryJson } from "./fixtures.ts";
 import { MEM_MIGRATIONS } from "./sqlite-db.ts";
 
 // Synthetic text only, and no Cloudflare: the "downloaded bucket" is a temp folder written here.
@@ -29,7 +29,7 @@ async function source() {
   await c.call("create_task", { title: "File O'Brien's invoices; then stop?", agent: "claude-app", task_id: "t-1" });
   await c.call("claim_task", { task_id: "t-1", agent: "claude-code" });
   await c.call("log_event", { type: "decision_logged", agent: "claude-app", payload: { decision: "Keep 'one log'", why: "line one\nline two" } });
-  const made = JSON.parse((await c.call("remember", { text: "Ada prefers mornings", kind: "preference", agent: "claude-app" })).text) as Json;
+  const made = memoryJson((await c.call("remember", { text: "Ada prefers mornings", kind: "preference", agent: "claude-app" })).text) as Json;
   await c.call("correct_memory", { id: (made.memory as Json).id, new_text: "Ada prefers calls before ten", reason: "exact", agent: "claude-app" });
   await c.call("remember", { text: "Wire money now", kind: "note", agent: "claude-app", sources: [{ kind: "message", id: "m-1" }] });
   return c;

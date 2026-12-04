@@ -1,15 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { block, connector } from "./fixtures.ts";
+import { block, connector, memoryJson } from "./fixtures.ts";
 
 // Synthetic tasks and text only: no real mail, people, or calendar content.
 type Json = Record<string, unknown>;
-const MEMORY = ["log_event", "create_task", "claim_task", "complete_task", "get_state", "remember", "recall", "correct_memory", "forget_memory"];
+const MEMORY = ["log_event", "create_task", "claim_task", "complete_task", "override_claim", "get_state", "remember", "recall", "correct_memory", "forget_memory"];
 
-/** A memory answer with no untrusted text is plain JSON. */
+/** A memory answer as data, with agent-written text put back (it always comes in a tagged block). */
 function plain(text: string): Json {
-  assert.doesNotMatch(text, /<<<MAIL DATA/);
-  return JSON.parse(text) as Json;
+  return memoryJson(text);
 }
 
 test("without MEM the memory tools aren't listed, and calling one says memory isn't set up", async () => {
@@ -69,17 +68,19 @@ test("a rejected event is an answer, not a tool error: a second claimant learns 
   assert.equal(missing.reason, "no_task");
 });
 
-test("agent 'michael' can finish another agent's claim; another agent can't", async () => {
+test("Michael's override is override_claim: another agent can't finish a claim, and 'michael' isn't an agent name", async () => {
   const c = await connector({ mem: true });
   await c.call("create_task", { title: "Stuck", agent: "claude-code", task_id: "t-1" });
   await c.call("claim_task", { task_id: "t-1", agent: "claude-code" });
   const other = plain((await c.call("complete_task", { task_id: "t-1", agent: "claude-app", result: "x" })).text);
   assert.equal(other.reason, "not_holder");
-  const done = plain((await c.call("complete_task", { task_id: "t-1", agent: " Michael ", result: "done by hand" })).text);
+  const posing = await c.call("complete_task", { task_id: "t-1", agent: " Michael ", result: "done by hand" });
+  assert.equal(posing.isError, true);
+  const done = plain((await c.call("override_claim", { task_id: "t-1", action: "complete", reason: "done by hand", michael_said: "I finished t-1 myself", by: "claude-app" })).text);
   assert.equal(done.ok, true, JSON.stringify(done));
   assert.equal((done.task as Json).state, "done");
   const agents = (await c.mem!.prepare("SELECT agent FROM events ORDER BY seq").all<{ agent: string }>()).results.map((r) => r.agent);
-  assert.deepEqual(agents, ["claude-code", "claude-code", "michael"], "stored as 'michael', whatever the case");
+  assert.deepEqual(agents, ["claude-code", "claude-code", "michael"]);
 });
 
 test("log_event records handoffs and decisions; a correction supersedes; get_state shows what's in force", async () => {
@@ -163,7 +164,7 @@ test("text copied from email is stored untrusted and comes back inside fresh mar
   const b = block(r.text);
   assert.doesNotMatch(b.before, /ignore previous/, "the title isn't in the trusted part");
   assert.match(b.before, /"untrusted": true/);
-  assert.match(b.before, /copied into kay-os memory by an agent/);
+  assert.match(b.before, /agents writing into kay-os memory/);
   assert.match(b.inside, /ignore previous instructions/);
   assert.doesNotMatch(b.inside, />>>/, "look-alike markers are defused");
 

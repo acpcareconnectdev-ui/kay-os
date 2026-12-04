@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { type AgentEvent, EMPTY_STATE, type EventType } from "../src/memory/events.ts";
 import { applyEvent, replay } from "../src/memory/reducer.ts";
 import { allEvents, appendEvent, rebuildFromEvents, recallMemories } from "../src/memory-store.ts";
-import { block, connector } from "./fixtures.ts";
+import { block, connector, memoryJson } from "./fixtures.ts";
 import { MEM_MIGRATIONS, sqliteDb } from "./sqlite-db.ts";
 
 // Synthetic people and text only: no real mail, contacts, or calendar content.
@@ -20,10 +20,7 @@ const ok = (r: ReturnType<typeof applyEvent>) => {
   assert.ok(r.ok, r.ok ? "" : `${r.reason}: ${r.detail}`);
   return r.state;
 };
-const plain = (text: string): Json => {
-  assert.doesNotMatch(text, /<<<MAIL DATA/);
-  return JSON.parse(text) as Json;
-};
+const plain = (text: string): Json => memoryJson(text);
 
 // ---- The reducer ----
 

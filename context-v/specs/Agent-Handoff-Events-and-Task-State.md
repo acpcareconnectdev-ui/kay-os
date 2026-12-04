@@ -235,7 +235,7 @@ new decision, and the code follows.
   still working on. A stale claim shows in `get_state` with its holder and
   `updated_at`, so it's easy to spot.
 - **Only the holder or `michael` releases a claim.** An agent that finds a
-  stale claim says so; Michael releases it with `agent: "michael"`.
+  stale claim says so; Michael releases it through `override_claim`.
 - **One log.** No spaces per fund, client, or personal yet. A `space` field
   can be added later as an optional payload field without rewriting old
   events.

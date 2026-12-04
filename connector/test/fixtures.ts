@@ -308,3 +308,44 @@ export function fakeGoogle(options: { tokens?: Record<string, string>; refuseTok
   };
   return { config, requests };
 }
+
+// ---- Agent memory answers ----
+
+const HELD = "(untrusted: see the marked block)";
+
+/**
+ * A memory answer as data: the trusted JSON, with the text an agent wrote put back where the answer holds
+ * its place. Agent-written text always comes in a tagged block, so a test that checks what was written reads it
+ * through this; a test about trust reads `block()` itself.
+ */
+export function memoryJson(text: string): Record<string, any> {
+  const marked = text.includes("<<<MAIL DATA");
+  let trusted: any;
+  let held: Record<string, any> = {};
+  if (!marked) trusted = JSON.parse(text);
+  else {
+    const b = block(text);
+    trusted = JSON.parse(b.before.slice(0, b.before.indexOf("\n\nThe text between")));
+    held = leadingJson(b.inside) as Record<string, any>;
+  }
+  const fill = (v: any): any => {
+    if (Array.isArray(v)) return v.map(fill);
+    if (v && typeof v === "object") {
+      const o: any = {};
+      for (const [k, x] of Object.entries(v)) o[k] = fill(x);
+      if (typeof o.id === "string" && held[o.id] && o.payload === HELD) o.payload = held[o.id];
+      else if (typeof o.id === "string" && held[o.id] && Object.values(o).includes(HELD)) {
+        const { sources, ...rest } = held[o.id];
+        for (const [k, x] of Object.entries(o)) if (x === HELD) delete o[k];
+        Object.assign(o, rest);
+        if (sources) {
+          o.sources = sources;
+          delete o.source_count;
+        }
+      }
+      return o;
+    }
+    return v;
+  };
+  return fill(trusted);
+}

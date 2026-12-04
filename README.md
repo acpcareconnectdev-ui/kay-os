@@ -392,8 +392,10 @@ exactly as before.
    back.
 3. Open a new chat and ask it to pick up where the last one stopped.
 
-`agent: "michael"` is you acting yourself: it releases or finishes a task
-another agent holds. Agents use it only when you say so.
+`override_claim` is you acting yourself: it releases, blocks, finishes or
+cancels a task another agent holds. `michael` isn't an agent name, so an agent
+can't write as you; it calls `override_claim` with what you said, and the log
+records both. Agents use it only when you say so.
 
 ### How it works
 
@@ -407,8 +409,9 @@ another agent holds. Agents use it only when you say so.
 - **The store** is an append-only log in its own D1 database
   (`kay-os-agent-memory`, binding `MEM`). Tasks and memories are derived from
   it and can be rebuilt from it; corrections are new events, never edits.
-  Anything copied from email stays untrusted and comes back inside the
-  connector's markers. The design and its v1 decisions are in
+  Everything an agent writes (task titles, handoff and decision text,
+  memories) comes back inside the connector's markers, whether or not the agent
+  says it came from email. The design and its v1 decisions are in
   `context-v/specs/Agent-Handoff-Events-and-Task-State.md`.
 - **The backup**: every event is also copied, add-only, to the R2 bucket
   `kay-os-memory` (binding `MEM_ARCHIVE`), one JSON file per event, after the

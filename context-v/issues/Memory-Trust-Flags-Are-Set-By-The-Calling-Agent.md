@@ -10,7 +10,7 @@ authors:
 augmented_with:
   - Claude Code on Claude Sonnet 5.5
 at_semantic_version: 0.0.0.1
-status: Open
+status: Fixed in the follow-up PR (memory-trust-fix)
 site_uuid: 7c2d9e41-5b3a-4f08-9a16-d0e8b4c71f52
 hex_code: m7k2qx
 summary: >-
@@ -81,6 +81,21 @@ blast radius is the task list, but it is still an unverified privilege.
 
 Accept "michael" only through a separate, explicit path (for example a different
 tool or a server-side check), or drop the special case.
+
+## What the fix does, and what it can't
+
+- All agent-written text (task titles and reasons, handoff and decision text,
+  memories and their sources) now always comes back inside the markers.
+  `from_email` stays as a record of where it came from; it no longer decides
+  whether text is marked.
+- Fields that name something (agent, session, ids) must be identifiers, so
+  they can't carry sentences outside the markers.
+- `michael` is refused as an agent name. Michael's override is its own tool,
+  `override_claim`, which needs `by` (the calling agent) and `michael_said`,
+  and records both on the event.
+- It can't prove Michael said it: one sign-in serves every agent. It makes a
+  false claim visible in the log, not impossible. Proof would need a separate
+  credential for Michael.
 
 ## Also worth knowing
 

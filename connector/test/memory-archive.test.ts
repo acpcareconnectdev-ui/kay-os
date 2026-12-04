@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { archiveKey, archivePending, readArchive } from "../src/memory-archive.ts";
 import { archiveMark, markArchived, restoreStatements } from "../src/memory-store.ts";
-import { archiveBucket, connector } from "./fixtures.ts";
+import { archiveBucket, connector, memoryJson } from "./fixtures.ts";
 import { MEM_MIGRATIONS, sqliteDb } from "./sqlite-db.ts";
 import type { Db } from "../src/db.ts";
 
 // Synthetic tasks and text only: no real mail, contacts, or calendar content. The bucket is a fake.
 type Json = Record<string, unknown>;
-const parse = (text: string) => JSON.parse(text.slice(text.indexOf("{"))) as Json;
+const parse = (text: string) => memoryJson(text) as Json;
 const objectsOf = (archive: { objects: Map<string, string> }) => [...archive.objects].map(([key, text]) => ({ key, text }));
 
 /** A connector with memory and its R2 copy, and a log with a bit of everything in it. */
