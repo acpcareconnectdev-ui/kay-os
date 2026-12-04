@@ -35,7 +35,7 @@ Michael asked for agent self-improvement in Letta's style. This is the proposal 
 | #4 | Proposals: agents suggest context and skill changes as events, the owner approves | Open for review |
 | #5 | Sleep-time pass: `get_events` and `/kay-reflect`, a read-and-propose pass | Open for review |
 | #6 | Approved context loaded at session start, with an evaluation set | Open for review |
-| #7 | A size cap on what a session starts with, and approved summaries that replace old handoffs | Open for review |
+| #7 | Core memory with a size limit: a cap on what a session starts with, and approved summaries that replace old handoffs. This is the Letta standard: only a small core memory is always loaded, so the agent works within the context window it has, and everything else is fetched on demand (`get_events`, `recall`). | Open for review |
 
 ## The idea
 
