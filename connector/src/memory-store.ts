@@ -310,6 +310,21 @@ export async function proposalStatus(db: Db, id: string): Promise<"none" | "pend
   return d ? (d.d as "approved" | "rejected") : "pending";
 }
 
+export interface LoggedEvent extends LoggedItem {
+  type: string;
+}
+
+/** Events after `since` (a seq), oldest first, optionally only some types. For a reader going through the log in order. */
+export async function eventsSince(db: Db, opts: { since: number; types?: string[]; limit: number }): Promise<LoggedEvent[]> {
+  const limit = Math.min(Math.max(opts.limit, 1), 100);
+  const types = opts.types && opts.types.length > 0 ? opts.types : null;
+  const where = ["seq > ?"];
+  const params: unknown[] = [opts.since];
+  if (types) { where.push(`type IN (${types.map(() => "?").join(", ")})`); params.push(...types); }
+  const rows = await db.prepare(`SELECT * FROM events WHERE ${where.join(" AND ")} ORDER BY seq LIMIT ?`).bind(...params, limit).all<Row>();
+  return rows.results.map((r) => ({ ...toItem(r), type: r.type as string }));
+}
+
 /** When an already-recorded event says it happened, so a retry with the same id can match it exactly. */
 export async function storedAt(db: Db, id: string): Promise<string | null> {
   return (await db.prepare("SELECT at FROM events WHERE id = ?").bind(id).first<{ at: string }>())?.at ?? null;

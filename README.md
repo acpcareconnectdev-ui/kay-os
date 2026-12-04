@@ -400,6 +400,8 @@ records both. Agents use it only when you say so.
 Agents can also `propose` a skill, standing context, or a rule. A proposal does
 nothing until you approve it: an agent calls `decide_proposal` with what you
 said, and the log records both. `get_state` lists the pending ones.
+`/kay-reflect` has an agent read the log (`get_events`) and propose; it never
+decides.
 
 ### How it works
 
