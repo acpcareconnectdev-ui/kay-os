@@ -10,3 +10,5 @@ type: Specs
 * [Agent Workspace — Memory, Chat History, Compression, and Archive](Agent-Workspace-Memory-and-Chat-History.md) - kay-os should remember what it was asked, what it found, and what it decided, across every conversation and every device. Stub.
 * [Calendars as Context — Every Meeting, Every Account, One Table](Calendars-as-Context.md) - Who did I meet, when, about what, and what came of it? Every meeting from every calendar, next to the mail, in one table of events and one of the people in them.
 * [Agent Handoff Events and Task State — One Append-Only Log Every Agent Writes and Reads](Agent-Handoff-Events-and-Task-State.md) - Agents pick up tasks, hand off, and log decisions in one append-only event log; a task's state is replayed from it, and nothing in it is permission to act.
+
+* [Self-Improving Agents — What Can Learn, What It Learns From, and Where Weights Fit](Self-Improving-Agents-and-Where-Weights-Fit.md) - Agents should get better at Michael's work over time. This proposal says what can improve, what it may learn from, and why weights come last, behind an approval gate.
