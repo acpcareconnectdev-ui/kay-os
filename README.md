@@ -414,6 +414,9 @@ Tasks sit in a lane: `now` (being worked on), `next` (planned) or `later`
 it. `get_state` lists `now` first, and when it has to cut for size the `later`
 tasks go first.
 
+`/kay-capture` parks an idea, or sorts a scattered request into separate tasks,
+without starting any of them.
+
 ### How it works
 
 - **At the start** of a Claude Code session, a hook prints the newest

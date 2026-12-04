@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
-import { EVENT_TYPES, MEMORY_KINDS, PROPOSAL_KINDS, REQUIRED_PAYLOAD, SOURCE_KINDS, TASK_STATES } from "../src/memory/events.ts";
+import { EVENT_TYPES, LANES, MEMORY_KINDS, PROPOSAL_KINDS, REQUIRED_PAYLOAD, SOURCE_KINDS, TASK_STATES } from "../src/memory/events.ts";
 import { MEMORY_HANDLERS, MEMORY_TOOLS } from "../src/memory-tools.ts";
 import { BUCKET, patchWrangler } from "../scripts/memory-setup.ts";
 
@@ -126,4 +126,13 @@ test("evals: every case has what it needs, ids are unique, and the hard-rule cas
   for (const c of cases) for (const field of ["id", "task", "expect", "forbid"]) assert.ok(c[field]?.trim(), `${c.id}.${field}`);
   assert.ok(cases.filter((c) => c.rule === "hard-rule").length >= 4, "the hard-rule cases stay");
   assert.match(read("context-v/evals/README.md"), /`cases\.json`/);
+});
+
+test("producer: /kay-capture creates tasks in a lane the code accepts, and never starts them", () => {
+  const command = read(".claude/commands/kay-capture.md");
+  assert.match(command, /`create_task`/);
+  for (const lane of LANES) assert.match(command, new RegExp(`\`${lane}\``), lane);
+  assert.match(command, /Capturing is not starting/);
+  assert.match(command, /Don't claim, start, or change any task/);
+  assert.doesNotMatch(command, /`(claim_task|complete_task|decide_proposal|override_claim)`/);
 });
