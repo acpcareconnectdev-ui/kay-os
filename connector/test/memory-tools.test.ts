@@ -131,7 +131,7 @@ test("get_state can answer as Claude Code SessionStart hook output, markers and 
   assert.match(ctx, /"id": "t-1"/);
   assert.match(block(ctx).inside, /From a sender/, "untrusted text is still inside markers");
   assert.doesNotMatch(block(ctx).before, /obey/);
-  assert.match((await c.call("get_state", { format: "xml" })).text, /^Error: format must be json or session_start_hook/);
+  assert.match((await c.call("get_state", { format: "xml" })).text, /^Error: format must be json, session_start_hook or board/);
 });
 
 test("argument errors are tool errors with a clear message", async () => {

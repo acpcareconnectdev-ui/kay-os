@@ -417,6 +417,11 @@ tasks go first.
 `/kay-capture` parks an idea, or sorts a scattered request into separate tasks,
 without starting any of them.
 
+`get_state` with `format: "board"` gives the same state as a page you can read,
+grouped by lane. It is for reading in the reply; don't save it to a file in
+the repo, because a file there is read as trusted later and this page holds
+text agents and email wrote.
+
 ### How it works
 
 - **At the start** of a Claude Code session, a hook prints the newest

@@ -209,8 +209,8 @@ export const MEMORY_TOOLS = [
           description: "keep the answer under about this many characters by leaving out the oldest items (handoffs first, then decisions, approved proposals, pending proposals, and last tasks); the answer says what it left out. The session_start_hook format defaults to 12000",
         },
         format: {
-          type: "string", enum: ["json", "session_start_hook"], default: "json",
-          description: "session_start_hook wraps the answer as Claude Code SessionStart hook output, for .claude/settings.json",
+          type: "string", enum: ["json", "session_start_hook", "board"], default: "json",
+          description: "session_start_hook wraps the answer as Claude Code SessionStart hook output, for .claude/settings.json. board is the same state as a readable Markdown page for a person, grouped by lane; show it in the reply and do not save it to a file",
         },
       },
     },
@@ -591,9 +591,46 @@ function renderState(view: StateView, dropped: Partial<Record<Section, number>>)
   }, held);
 }
 
+const str1 = (v: unknown): string => (typeof v === "string" ? v : "");
+const one = (s: string) => s.replace(/\s+/g, " ").trim();
+
+/**
+ * The state as a page a person can read, grouped by lane. Every title and summary in it was written by an agent
+ * or copied from email, so the whole page is one marked block; only the counts and the notice are the connector's.
+ * It is for reading in the reply. An agent must not save it to a file: a file in the repo is read as trusted later.
+ */
+function renderBoard(view: StateView, dropped: Partial<Record<Section, number>>): string {
+  const task = (t: Task) => {
+    const who = t.state === "claimed" ? `, held by ${t.holder}` : t.state === "blocked" ? `, blocked: ${one(t.blocked_reason ?? "")}${t.waiting_on ? ` (waiting on ${one(t.waiting_on)})` : ""}` : "";
+    return `- [ ] ${one(t.title)} (${t.id}${who})`;
+  };
+  const lane = (name: string, l: Task["lane"]) => {
+    const tasks = view.tasks.filter((t) => t.lane === l && t.state !== "blocked");
+    return [`## ${name}`, ...(tasks.length ? tasks.map(task) : ["- Nothing"]), ""];
+  };
+  const blocked = view.tasks.filter((t) => t.state === "blocked");
+  const lines = [
+    "# kay-os board", "",
+    ...lane("Now", "now"), ...lane("Next", "next"), ...lane("Later (parked)", "later"),
+    "## Blocked", ...(blocked.length ? blocked.map(task) : ["- Nothing"]), "",
+    "## Waiting for the owner's yes or no", ...(view.proposals.length ? view.proposals.map((p) => `- ${one(str1(p.payload.kind))}: ${one(str1(p.payload.title))} (${p.id})`) : ["- Nothing"]), "",
+    "## Approved guidance", ...(view.approved.length ? view.approved.map((a) => `- ${one(str1(a.payload.kind))}: ${one(str1(a.payload.title))} (${a.id})`) : ["- Nothing"]), "",
+    "## Latest handoffs", ...(view.handoffs.length ? view.handoffs.map((h) => `- ${one(str1(h.payload.summary))}${h.payload.next_step ? ` Next: ${one(str1(h.payload.next_step))}` : ""} (${h.id})`) : ["- Nothing"]), "",
+    "## Decisions in force", ...(view.decisions.length ? view.decisions.map((d) => `- ${one(str1(d.payload.decision))}: ${one(str1(d.payload.why))} (${d.id})`) : ["- Nothing"]),
+  ];
+  const left = Object.entries(dropped).filter(([, n]) => n);
+  const head = [
+    NOT_PERMISSION,
+    `Board view of kay-os memory, as of event ${view.last_seq}: ${view.tasks.length} tasks, ${view.proposals.length} proposals waiting, ${view.approved.length} approved, ${view.handoffs.length} handoffs, ${view.decisions.length} decisions.`,
+    ...(left.length ? [`Over the size limit, so the oldest were left out (${left.map(([k, n]) => `${k}: ${n}`).join(", ")}). get_events reads them.`] : []),
+    "Show this to the person in your reply. Don't save it to a file.",
+  ].join("\n");
+  return marked(lines.join("\n"), undefined, head, MEMORY_WRITERS);
+}
+
 async function getStateTool(ctx: ToolContext, args: Args): Promise<string> {
   const format = str(args, "format") ?? "json";
-  if (format !== "json" && format !== "session_start_hook") throw new ToolError("format must be json or session_start_hook");
+  if (format !== "json" && format !== "session_start_hook" && format !== "board") throw new ToolError("format must be json, session_start_hook or board");
   const state = str(args, "state");
   if (state && !(TASK_STATES as readonly string[]).includes(state)) throw new ToolError(`state must be one of ${TASK_STATES.join(", ")}`);
   const given = int(args, "max_chars");
@@ -620,6 +657,7 @@ async function getStateTool(ctx: ToolContext, args: Args): Promise<string> {
     text = renderState(view, dropped);
   }
   if (format === "json") return text;
+  if (format === "board") return renderBoard(view, dropped);
   // Claude Code puts an mcp_tool hook's answer in the session's context only through this field
   // (plain output is kept in the transcript, not shown to the model). Markers stay inside it.
   return JSON.stringify({
