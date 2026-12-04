@@ -4,7 +4,7 @@ import { block, connector, memoryJson } from "./fixtures.ts";
 
 // Synthetic tasks and text only: no real mail, people, or calendar content.
 type Json = Record<string, unknown>;
-const MEMORY = ["log_event", "create_task", "claim_task", "complete_task", "override_claim", "get_state", "remember", "recall", "correct_memory", "forget_memory"];
+const MEMORY = ["log_event", "create_task", "claim_task", "complete_task", "override_claim", "propose", "decide_proposal", "get_state", "remember", "recall", "correct_memory", "forget_memory"];
 
 /** A memory answer as data, with agent-written text put back (it always comes in a tagged block). */
 function plain(text: string): Json {

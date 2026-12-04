@@ -14,6 +14,8 @@ import {
   FINAL_STATES,
   MAX_PAYLOAD_CHARS,
   OWNER,
+  PROPOSAL_DECISIONS,
+  PROPOSAL_KINDS,
   type MemoryState,
   REQUIRED_PAYLOAD,
   type RejectReason,
@@ -77,6 +79,12 @@ export function validate(e: AgentEvent): Rejection | null {
   }
   for (const field of REQUIRED_PAYLOAD[e.type]) {
     if (!nonEmpty(e.payload[field])) return reject("missing_field", `${e.type} needs payload.${field}`);
+  }
+  if (e.type === "proposal_logged" && !(PROPOSAL_KINDS as readonly string[]).includes(e.payload.kind as string)) {
+    return reject("invalid_event", `kind must be one of ${PROPOSAL_KINDS.join(", ")}`);
+  }
+  if (e.type === "proposal_decided" && !(PROPOSAL_DECISIONS as readonly string[]).includes(e.payload.decision as string)) {
+    return reject("invalid_event", `decision must be one of ${PROPOSAL_DECISIONS.join(", ")}`);
   }
   if (e.type === "memory_remembered" && !(MEMORY_KINDS as readonly string[]).includes(e.payload.kind as string)) {
     return reject("invalid_event", `kind must be one of ${MEMORY_KINDS.join(", ")}`);
@@ -186,6 +194,10 @@ export function applyEvent(state: MemoryState, e: AgentEvent): ApplyResult {
     if ("reason" in r) return r;
     return { ok: true, state: { ...base, memories: r.memories } };
   }
+
+  // Proposals and their decisions are read straight from the log (a pending proposal is one with no
+  // decision after it), so they change no derived state.
+  if (e.type === "proposal_logged" || e.type === "proposal_decided") return { ok: true, state: base };
 
   if (e.type === "handoff_logged") {
     const handoff = { id: e.id, task_id: e.task_id, agent: e.agent, session: e.session, at: e.at, untrusted };

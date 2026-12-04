@@ -397,6 +397,10 @@ cancels a task another agent holds. `owner` isn't an agent name, so an agent
 can't write as you; it calls `override_claim` with what you said, and the log
 records both. Agents use it only when you say so.
 
+Agents can also `propose` a skill, standing context, or a rule. A proposal does
+nothing until you approve it: an agent calls `decide_proposal` with what you
+said, and the log records both. `get_state` lists the pending ones.
+
 ### How it works
 
 - **At the start** of a Claude Code session, a hook prints the newest

@@ -101,6 +101,8 @@ lower it.
 | `memory_remembered` | optional | **`text`**, **`kind`** (`person`, `commitment`, `preference`, `decision_rule`, or `note`) |
 | `memory_corrected` | optional | **`memory_id`**, **`text`**, **`reason`** |
 | `memory_forgotten` | optional | **`memory_id`**, **`reason`** |
+| `proposal_logged` | optional | **`kind`** (`skill`, `context`, or `rule`), **`title`**, **`body`**, `based_on` (event ids) |
+| `proposal_decided` | optional | **`proposal_id`**, **`decision`** (`approved` or `rejected`), **`reason`**, `override` (`by`, `owner_said`) |
 
 The memory events come from the `remember`, `correct_memory`, and
 `forget_memory` tools (Plan M5). Remembering the same `kind` and text again
@@ -109,6 +111,13 @@ correction is a new memory that keeps the old one's kind; the old one gets
 `superseded_by`. Forgetting supersedes with no replacement. A correction or
 forget aimed at a memory that is already superseded is refused with
 `superseded`, and one aimed at no memory with `no_memory`.
+
+A proposal is an agent's suggested change to a skill, standing context, or a
+rule (see `Self-Improving-Agents-in-Token-Space.md`). It does nothing on its
+own. Only the owner decides it, through the `decide_proposal` tool, which
+records the event as the owner's with who made the call and what the owner
+said. `log_event` refuses `proposal_decided`. A proposal with no decision after
+it is pending and shows in `get_state`; the first decision counts.
 
 `handoff_logged` mirrors `context-v/handoffs/TEMPLATE.md`, so `/kay-handoff`
 can log the file it writes as an event (Plan M4).
@@ -160,6 +169,8 @@ A rejected event is an answer, not a tool error: the tool returns
 | `no_decision` | `supersedes` names an unknown decision |
 | `superseded` | The decision or memory was already superseded |
 | `no_memory` | A correction or forget names an unknown memory |
+| `no_proposal` | A decision names a proposal that doesn't exist |
+| `decided` | A decision names a proposal that already has one |
 
 ## Rules
 

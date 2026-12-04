@@ -252,6 +252,7 @@ export interface MemoryView {
   tasks: Task[];
   handoffs: LoggedItem[]; // newest first
   decisions: LoggedItem[]; // in force (not superseded), newest first
+  proposals: LoggedItem[]; // waiting for the owner, newest first
   last_seq: number;
 }
 
@@ -287,14 +288,26 @@ export async function getState(db: Db, filters: StateFilters = {}): Promise<Memo
       AND NOT EXISTS (SELECT 1 FROM events s WHERE s.type = 'decision_logged' AND json_extract(s.payload, '$.supersedes') = d.id)
       ORDER BY seq DESC LIMIT ?`)
     .bind(...taskParam, Math.min(limit, 50)).all<Row>();
+  const proposals = await db.prepare(`SELECT * FROM events p WHERE type = 'proposal_logged'
+      AND NOT EXISTS (SELECT 1 FROM events d WHERE d.type = 'proposal_decided' AND json_extract(d.payload, '$.proposal_id') = p.id)
+      ORDER BY seq DESC LIMIT ?`).bind(Math.min(limit, 20)).all<Row>();
   const max = await db.prepare("SELECT COALESCE(MAX(seq), 0) AS m FROM events").first<{ m: number }>();
 
   return {
     tasks: tasks.results.map(rowToTask),
     handoffs: handoffs.results.map(toItem),
     decisions: decisions.results.map(toItem),
+    proposals: proposals.results.map(toItem),
     last_seq: max?.m ?? 0,
   };
+}
+
+/** Where a proposal stands: 'none' if there's no such proposal, else 'pending', 'approved', or 'rejected' (the first decision counts). */
+export async function proposalStatus(db: Db, id: string): Promise<"none" | "pending" | "approved" | "rejected"> {
+  const made = await db.prepare("SELECT 1 AS x FROM events WHERE id = ? AND type = 'proposal_logged'").bind(id).first();
+  if (!made) return "none";
+  const d = await db.prepare("SELECT json_extract(payload, '$.decision') AS d FROM events WHERE type = 'proposal_decided' AND json_extract(payload, '$.proposal_id') = ? ORDER BY seq LIMIT 1").bind(id).first<{ d: string }>();
+  return d ? (d.d as "approved" | "rejected") : "pending";
 }
 
 /** When an already-recorded event says it happened, so a retry with the same id can match it exactly. */

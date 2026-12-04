@@ -53,7 +53,7 @@ test("tools: every schema is well formed, its enums are the code's lists, and ea
     assert.equal(typeof MEMORY_HANDLERS[t.name], "function", t.name);
   }
   assert.deepEqual(sorted(Object.keys(MEMORY_HANDLERS)), sorted(MEMORY_TOOLS.map((t) => t.name)));
-  assert.deepEqual(tool("log_event").inputSchema.properties.type.enum, [...EVENT_TYPES]);
+  assert.deepEqual(tool("log_event").inputSchema.properties.type.enum, EVENT_TYPES.filter((t) => t !== "proposal_decided"));
   assert.deepEqual(tool("get_state").inputSchema.properties.state.enum, [...TASK_STATES]);
   for (const name of ["remember", "recall"]) assert.deepEqual(tool(name).inputSchema.properties.kind.enum, [...MEMORY_KINDS], name);
 });
