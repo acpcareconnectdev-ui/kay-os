@@ -4,10 +4,10 @@
 #
 # Usage:
 #   mail/r2.sh check    confirm the keys work and show what's in the bucket
-#   mail/r2.sh push     upload new raw mail and a fresh copy of the search index
+#   mail/r2.sh push     upload new raw mail, extracted attachment text, and a fresh copy of the search index
 #   mail/r2.sh push you@example.com   upload only that account's raw mail
 #   mail/r2.sh push-calendar          upload calendar exports (Takeout .ics), by account
-#   mail/r2.sh pull     download the search index (enough to search and read mail)
+#   mail/r2.sh pull     download the search index and extracted attachment text (enough to search and read)
 #   mail/r2.sh pull --raw   also download every original .eml
 #
 # Needs: rclone, and either kay-os/.env or the 1Password CLI (`op`, signed in).
@@ -83,6 +83,12 @@ case "$cmd" in
     fi
     r2 copy "$data/raw" "kayr2:$b/raw" --immutable --size-only \
       --transfers 64 --checkers 64 "${progress[@]}"
+    # Extracted text (extract.py) is named by hash too, but a better extractor can
+    # rewrite a file, so compare checksums instead of refusing to overwrite.
+    if [ -d "$data/attachments" ]; then
+      r2 copy "$data/attachments" "kayr2:$b/attachments" --checksum --exclude "*.tmp" \
+        --transfers 32 --checkers 64 "${progress[@]}"
+    fi
     # Snapshot the index first: a sync may be writing to it right now.
     snap="$(mktemp -d)"
     trap 'rm -rf "$snap"' EXIT
@@ -108,6 +114,10 @@ case "$cmd" in
     mkdir -p "$data" && chmod 700 "$data"
     r2 copyto "kayr2:$b/index/index.sqlite" "$data/index.sqlite" "${progress[@]}"
     chmod 600 "$data/index.sqlite"
+    if r2 lsf "kayr2:$b/attachments" --max-depth 1 2>/dev/null | grep -q .; then
+      r2 copy "kayr2:$b/attachments" "$data/attachments" --checksum --transfers 32 "${progress[@]}"
+      chmod -R go-rwx "$data/attachments"
+    fi
     if [ "${2:-}" = "--raw" ]; then
       r2 copy "kayr2:$b/raw" "$data/raw" --immutable --size-only --transfers 64 "${progress[@]}"
     fi
