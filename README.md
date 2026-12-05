@@ -60,7 +60,40 @@ server's `list_attachments` and `get_attachment` tools. The plan for reading
 what's inside (text extraction, search by meaning) is in
 `context-v/specs/Attachments-as-First-Class-Mail.md`.
 
-Tests: `python3 -m unittest mail/test_kaymail.py mail/test_kaymcp.py`
+#### What's inside them
+
+`mail/extract.py` reads the text out of attachments, with the standard
+library only: plain text, Markdown, CSV, HTML, Word, Excel and PowerPoint.
+Headings, lists and tables come through as Markdown; each sheet and each slide
+gets its own heading. It's the same file in, the same text out, every time.
+
+```bash
+python3 mail/extract.py                          # everything not read yet; resumable
+python3 mail/extract.py --limit 200 --since 2025-01-01
+python3 mail/extract.py --retry-failed           # try the ones that failed before
+python3 mail/kaymail.py attachment 5678 --text   # what it read
+python3 mail/kaymail.py search '"non-participating"' --in attachments
+```
+
+- Each file is read in its own process with a time limit (60 seconds, or
+  `--timeout`) and, where the system enforces it (Linux), a memory limit, so
+  a hostile file can only fail itself.
+  Damaged, encrypted, or oversized files are recorded as `failed` with a
+  short reason; a file with no text is `skipped`.
+- PDFs and the old `.doc`, `.xls` and `.ppt` formats are left for a Docling
+  pass (not built yet). Images and archives are marked `skipped`. Calendar
+  invites are left for the calendar parser.
+- The text goes to `attachments/<sha[:2]>/<sha>.md` in the mail data
+  directory, one file per unique attachment. kay-os writes its frontmatter;
+  the document's text is only in the body.
+- `search` (and the MCP's `search_mail`) look in attachment text too. Pass
+  `--in mail` for the old behaviour. A hit inside an attachment comes back as
+  the earliest message carrying it, with the attachment's id.
+- `get_attachment` returns the text, cut at 30,000 characters, inside the
+  same untrusted-content markers as email bodies.
+- It prints counts only, never filenames or contents.
+
+Tests: `python3 -m unittest mail/test_kaymail.py mail/test_kaymcp.py mail/test_extract.py`
 
 ### Calendars (Google Takeout history)
 
@@ -230,14 +263,16 @@ elsewhere. One machine syncs mail and pushes; the others pull and read.
 
 ```bash
 mail/r2.sh check        # keys work? what's in the bucket?
-mail/r2.sh push         # on the syncing machine: new raw mail + a fresh index
-mail/r2.sh pull         # anywhere else: the index, enough to search and read
+mail/r2.sh push         # on the syncing machine: new raw mail, extracted text, a fresh index
+mail/r2.sh pull         # anywhere else: the index and extracted text, enough to search and read
 mail/r2.sh pull --raw   # also every original .eml
 ```
 
 The search index holds every message's text, so a machine with only the index
 can search and read mail. Raw files are named by their hash and never change,
-so pushes only send what's new and never overwrite.
+so pushes only send what's new and never overwrite. Extracted text
+(`attachments/`) is named by hash too, but a better extractor can rewrite a
+file, so it's compared by checksum instead.
 
 ### Secrets
 

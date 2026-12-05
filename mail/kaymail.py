@@ -142,6 +142,7 @@ CREATE TABLE IF NOT EXISTS calendar_occurrences (
     PRIMARY KEY (event_id, starts_at)
 );
 CREATE INDEX IF NOT EXISTS calendar_occurrences_start ON calendar_occurrences (starts_at);
+CREATE VIRTUAL TABLE IF NOT EXISTS attachments_fts USING fts5 (filename, content);  -- rowid = attachments.id; filled by extract.py
 """
 
 # Images this small, or inline in the body and under the larger limit, are logos,
@@ -636,6 +637,24 @@ def cache_attachment(db, attachment_id):
     return path
 
 
+def extracted_path(sha):
+    """Where extract.py writes an attachment's Markdown."""
+    return data_dir() / "attachments" / sha[:2] / f"{sha}.md"
+
+
+def extracted_text(sha):
+    """An attachment's extracted text without its frontmatter, or None if it hasn't been extracted."""
+    path = extracted_path(sha)
+    if not path.exists():
+        return None
+    text = path.read_text(encoding="utf-8")
+    if text.startswith("---\n"):
+        end = text.find("\n---\n", 4)
+        if end != -1:
+            text = text[end + 5:]
+    return text.strip("\n")
+
+
 def safe_filename(filename, fallback):
     """A sender-chosen filename, reduced to one harmless path component."""
     name = Path((filename or "").replace("\\", "/")).name
@@ -894,41 +913,80 @@ def cmd_watch(args):
         time.sleep(args.interval)
 
 
-def search(db, query=None, account=None, sender=None, since=None, until=None, limit=25, relevance=False):
-    """Rows matching an FTS5 query and filters. Raises ValueError on a bad query."""
-    where, params = ["m.is_primary=1"], []
-    if account:
-        where.append("m.account=?")
-        params.append(account)
-    if sender:
-        where.append("m.from_addr LIKE ?")
-        params.append(f"%{sender}%")
-    if since:
-        where.append("m.date >= ?")
-        params.append(since)
-    if until:
-        where.append("m.date < ?")
-        params.append(until)
-    if query:
-        sql = ("SELECT m.id, m.account, m.date, m.from_addr, m.subject, m.labels, m.thread_id, "
-               "snippet(messages_fts, 3, '[', ']', '...', 24) AS snippet "
+SEARCH_IN = ("all", "mail", "attachments")
+
+
+def message_filters(alias, account=None, sender=None, since=None, until=None):
+    where, params = [f"{alias}.is_primary=1"], []
+    for clause, value in (("account=?", account), ("from_addr LIKE ?", sender and f"%{sender}%"),
+                          ("date >= ?", since), ("date < ?", until)):
+        if value:
+            where.append(f"{alias}.{clause}")
+            params.append(value)
+    return where, params
+
+
+def search(db, query=None, account=None, sender=None, since=None, until=None, limit=25, relevance=False, in_="all"):
+    """Rows matching an FTS5 query and filters. Raises ValueError on a bad query.
+
+    in_ is where to look: "mail" (bodies and headers), "attachments" (extracted attachment text), or
+    "all". An attachment hit comes back as the earliest message carrying it, with its attachment_id and a
+    snippet from the document; mail hits have attachment_id None.
+    """
+    if in_ not in SEARCH_IN:
+        raise ValueError(f"in must be one of {', '.join(SEARCH_IN)}")
+    where, params = message_filters("m", account, sender, since, until)
+    columns = "m.id, m.account, m.date, m.from_addr, m.subject, m.labels, m.thread_id"
+    if not query:
+        if in_ == "attachments":
+            raise ValueError("Searching attachments needs a query")
+        sql = (f"SELECT {columns}, '' AS snippet, NULL AS attachment_id FROM messages m WHERE "
+               + " AND ".join(where) + " ORDER BY m.date DESC LIMIT ?")
+        return [dict(r) for r in db.execute(sql, (*params, limit))]
+    hits = []
+    bad = 'Bad search query ({}). Quote exact phrases: \'"term sheet"\''
+    if in_ in ("mail", "all"):
+        sql = (f"SELECT {columns}, snippet(messages_fts, 3, '[', ']', '...', 24) AS snippet, "
+               "NULL AS attachment_id, rank AS score "
                "FROM messages_fts JOIN messages m ON m.id = messages_fts.rowid "
-               "WHERE messages_fts MATCH ? AND " + " AND ".join(where))
-        params.insert(0, query)
-        sql += " ORDER BY rank" if relevance else " ORDER BY m.date DESC"
+               "WHERE messages_fts MATCH ? AND " + " AND ".join(where)
+               + (" ORDER BY rank" if relevance else " ORDER BY m.date DESC") + " LIMIT ?")
+        try:
+            hits += [dict(r) for r in db.execute(sql, (query, *params, limit))]
+        except sqlite3.OperationalError as err:
+            raise ValueError(bad.format(err)) from err
+    if in_ in ("attachments", "all"):
+        inner, inner_params = message_filters("mm", account, sender, since, until)
+        sql = (f"""WITH hits AS (SELECT rowid AS aid, snippet(attachments_fts, 1, '[', ']', '...', 24) AS snippet,
+                                         rank AS score
+                                  FROM attachments_fts WHERE attachments_fts MATCH ?)
+                   SELECT {columns}, h.snippet, h.aid AS attachment_id, h.score
+                   FROM hits h JOIN attachments a ON a.id = h.aid
+                   JOIN messages m ON m.id = (
+                       SELECT mm.id FROM message_attachments ma JOIN messages mm ON mm.id = ma.message_id
+                       WHERE ma.attachment_id = h.aid AND {" AND ".join(inner)} ORDER BY mm.date, mm.id LIMIT 1)
+                   WHERE a.is_noise = 0"""
+               + (" ORDER BY h.score" if relevance else " ORDER BY m.date DESC") + " LIMIT ?")
+        try:
+            hits += [dict(r) for r in db.execute(sql, (query, *inner_params, limit))]
+        except sqlite3.OperationalError as err:
+            # A column filter like subject:invoice names a mail column; in "all" it just finds no attachments.
+            if in_ == "attachments":
+                raise ValueError(bad.format(err)) from err
+    if relevance:
+        hits.sort(key=lambda h: h["score"])
     else:
-        sql = ("SELECT m.id, m.account, m.date, m.from_addr, m.subject, m.labels, m.thread_id, '' AS snippet "
-               "FROM messages m WHERE " + " AND ".join(where) + " ORDER BY m.date DESC")
-    try:
-        return db.execute(sql + " LIMIT ?", (*params, limit)).fetchall()
-    except sqlite3.OperationalError as err:
-        raise ValueError(f'Bad search query ({err}). Quote exact phrases: \'"term sheet"\'') from err
+        hits.sort(key=lambda h: h["date"] or "", reverse=True)
+    for h in hits:
+        del h["score"]
+    return hits[:limit]
 
 
 def cmd_search(args):
     db = open_db()
     try:
-        rows = search(db, args.query, args.account, args.sender, args.since, args.until, args.limit, args.relevance)
+        rows = search(db, args.query, args.account, args.sender, args.since, args.until, args.limit, args.relevance,
+                      getattr(args, "in_", "all"))
     except ValueError as err:
         sys.exit(str(err))
     for row in rows:
@@ -936,6 +994,8 @@ def cmd_search(args):
             print(json.dumps(dict(row), ensure_ascii=False))
         else:
             print(f"{row['id']:>8}  {(row['date'] or '')[:10]}  {row['account']}  {row['from_addr'][:40]}  {row['subject'][:80]}")
+            if row["attachment_id"] is not None:
+                print(f"          in attachment {row['attachment_id']}")
             if row["snippet"]:
                 print(f"          {' '.join(row['snippet'].split())}")
 
@@ -1004,6 +1064,14 @@ def cmd_attachment(args):
         if args.path:
             print(cache_attachment(db, args.id))
             return
+        if args.text:
+            detail = attachment_detail(db, args.id)
+            text = extracted_text(detail["sha256"])
+            if text is None:
+                sys.exit(f"Attachment {args.id} hasn't been extracted ({detail['extract_status']}"
+                         f"{': ' + detail['extract_error'] if detail['extract_error'] else ''}). Run: python3 mail/extract.py")
+            print(text)
+            return
         detail = attachment_detail(db, args.id)
     except ValueError as err:
         sys.exit(str(err))
@@ -1047,6 +1115,8 @@ def build_parser():
     search.add_argument("--until", help="YYYY-MM-DD")
     search.add_argument("--limit", type=int, default=25)
     search.add_argument("--relevance", action="store_true", help="best match first instead of newest first")
+    search.add_argument("--in", dest="in_", choices=SEARCH_IN, default="all",
+                        help="mail, attachments (their extracted text), or all (default)")
     search.add_argument("--json", action="store_true")
     search.set_defaults(func=cmd_search)
 
@@ -1074,6 +1144,7 @@ def build_parser():
     attachment.add_argument("id", type=int)
     attachment.add_argument("--save", metavar="DIR", help="decode the original file into DIR")
     attachment.add_argument("--path", action="store_true", help="decode into the local cache and print the path")
+    attachment.add_argument("--text", action="store_true", help="print the text extract.py pulled out of it")
     attachment.add_argument("--json", action="store_true")
     attachment.set_defaults(func=cmd_attachment)
     return parser

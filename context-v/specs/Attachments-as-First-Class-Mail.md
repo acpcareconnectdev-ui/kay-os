@@ -2,7 +2,7 @@
 title: "Attachments as First-Class Mail — Find Any Document Ever Sent to Me, by Name, by Words, or by Meaning"
 lede: "Twenty years of decks, term sheets, contracts and invoices are already on disk and almost none of it is findable. This spec turns every attachment into something an agent can list, open, read, and search, without adding a single server."
 date_created: 2026-11-24
-date_modified: 2026-11-26
+date_modified: 2026-12-05
 date_authored_initial_draft: 2026-11-24
 date_authored_current_draft: 2026-11-26
 authors:
@@ -245,6 +245,18 @@ tightens `index.sqlite` to `0600`; it is currently `0644`, which contradicts
 the README.
 
 ### Phase 2: Extraction and keyword search
+
+> **As built, part one (2026-12-05).** `mail/extract.py` exists and uses the
+> standard library only, run as `python3 mail/extract.py`. It reads plain
+> text, Markdown, CSV, HTML, and Word, Excel and PowerPoint (Office Open XML)
+> deterministically, each in a child process with a time limit (60 s) and a
+> memory limit, and writes the Markdown and `attachments_fts` described below.
+> Search takes `--in mail|attachments|all`, `get_attachment` returns the text
+> inside the markers, and `r2.sh` pushes and pulls `attachments/` by checksum.
+> Still to build: Docling for PDFs and the old binary Office formats (they stay
+> `pending`, and `extractor` records which tool read each file), the reading
+> copies, and the calendar parser. The acceptance test on Michael's 30
+> documents hasn't run.
 
 **New module `mail/extract.py`**, run as `uv run mail/extract.py` with its own
 dependency list. kaymail and kaymcp import nothing from it.
