@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import extract  # noqa: E402
 import kaymail  # noqa: E402
 import kaymcp  # noqa: E402
+from test_kaymcp import unmark  # noqa: E402
 
 CT = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
 W_NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
@@ -285,11 +286,11 @@ class ArchiveTest(unittest.TestCase):
         extract.run(self.db)
         aid = self.db.execute("SELECT id FROM attachments").fetchone()[0]
         text = kaymcp.get_attachment(self.db, {"id": aid})
-        meta, marked = text.split("\n\n" + kaymcp.UNTRUSTED_ATTACHMENT + "\n")
+        self.assertIn("whoever wrote the attached file", text)
+        meta, body = unmark(text)[1].split("\n\n", 1)
         self.assertEqual(json.loads(meta)["extract_status"], "done")
-        self.assertTrue(marked.startswith("<<<ATTACHMENT TEXT\n# Acme Series A Term Sheet"))
-        self.assertTrue(marked.endswith("\nATTACHMENT TEXT>>>"))
-        found = json.loads(kaymcp.search_mail(self.db, {"query": "counterparts", "in": "attachments"}))
+        self.assertTrue(body.startswith("# Acme Series A Term Sheet"))
+        found = json.loads(unmark(kaymcp.search_mail(self.db, {"query": "counterparts", "in": "attachments"}))[1])
         self.assertEqual([f["attachment_id"] for f in found], [aid])
 
     def test_nothing_from_a_file_is_printed(self):
