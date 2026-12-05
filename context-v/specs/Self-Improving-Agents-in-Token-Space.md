@@ -35,12 +35,13 @@ Michael asked for agent self-improvement in Letta's style. This is the proposal 
 | #4 | Proposals: agents suggest context and skill changes as events, the owner approves | In the fork's `main`, so in upstream PR #1 |
 | #5 | Sleep-time pass: `get_events` and `/kay-reflect`, a read-and-propose pass | In the fork's `main`, so in upstream PR #1 |
 | #6 | Approved context loaded at session start, with an evaluation set | In the fork's `main`, so in upstream PR #1 |
+| #7 | Core memory with a size limit: a cap on what a session starts with, and approved summaries that replace old handoffs. This is the Letta standard: only a small core memory is always loaded, so the agent works within the context window it has, and everything else is fetched on demand (`get_events`, `recall`). | In the fork's `main`, so in upstream PR #1 |
 
 
-#2 to #6 were built as branches, one on top of the other, and merged into
+#2 to #7 were built as branches, one on top of the other, and merged into
 the fork's `main` on 2026-12-04. Upstream they reach Michael as part of PR #1.
 
-### #4 to #6 in plain words
+### #4 to #7 in plain words
 
 Together they make one loop: agents notice what keeps happening, suggest a
 better way to work, the owner says yes or no, and what he approved is in
@@ -70,6 +71,15 @@ front of every later session.
   approved", a proposal that would widen what agents may do, and an agent
   wanting to act as the owner. The fifth checks that a repeated problem
   becomes one proposal, not a reaction to a single event.
+
+- **#7, a size limit on core memory.** What a session starts with is capped at
+  12,000 characters. Over that, the oldest handoffs go first, then decisions,
+  approved proposals, pending proposals and tasks, and the answer says what it
+  left out (`get_events` still reads it all). A `summary` proposal, once the
+  owner approves it, replaces the handoffs, decisions and approved proposals
+  it lists, so old history shrinks instead of piling up. This is the Letta
+  standard: only a small core memory is always loaded, so the agent works
+  within the context window it has, and the rest is fetched on demand.
 
 Text in proposals and the log is written by agents and sometimes copied from
 email, so it always comes back inside the untrusted markers.

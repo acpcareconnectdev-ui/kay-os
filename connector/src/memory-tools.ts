@@ -191,6 +191,10 @@ export const MEMORY_TOOLS = [
         holder: { type: "string" },
         task_id: { type: "string" },
         limit: { type: "integer", default: 50, maximum: 200 },
+        max_chars: {
+          type: "integer", minimum: 2000, maximum: 50000,
+          description: "keep the answer under about this many characters by leaving out the oldest items (handoffs first, then decisions, approved proposals, pending proposals, and last tasks); the answer says what it left out. The session_start_hook format defaults to 12000",
+        },
         format: {
           type: "string", enum: ["json", "session_start_hook"], default: "json",
           description: "session_start_hook wraps the answer as Claude Code SessionStart hook output, for .claude/settings.json",
@@ -271,7 +275,7 @@ export const MEMORY_TOOL_NAMES = new Set(MEMORY_TOOLS.map((t) => t.name));
 /** What a memory call puts in the call log: ids, types and states only, never text an agent or email wrote. */
 export function memoryLogArgs(args: Args): Record<string, unknown> {
   const out: Record<string, unknown> = {};
-  for (const k of ["type", "task_id", "agent", "session", "id", "event_id", "kind", "state", "holder", "limit", "from_email", "action", "by", "decision", "proposal_id", "since_seq"]) {
+  for (const k of ["type", "task_id", "agent", "session", "id", "event_id", "kind", "state", "holder", "limit", "from_email", "action", "by", "decision", "proposal_id", "since_seq", "max_chars"]) {
     if (args[k] !== undefined) out[k] = args[k];
   }
   if (Array.isArray(args.sources)) out.sources = args.sources.length;
@@ -527,21 +531,22 @@ async function decideProposal(ctx: ToolContext, args: Args): Promise<string> {
   return answer(await appendEvent(ctx, db, eventFrom(ctx, args, "proposal_decided", null, payload, "id", OWNER)));
 }
 
-async function getStateTool(ctx: ToolContext, args: Args): Promise<string> {
-  const format = str(args, "format") ?? "json";
-  if (format !== "json" && format !== "session_start_hook") throw new ToolError("format must be json or session_start_hook");
-  const state = str(args, "state");
-  if (state && !(TASK_STATES as readonly string[]).includes(state)) throw new ToolError(`state must be one of ${TASK_STATES.join(", ")}`);
-  const db = memDb(ctx);
-  const view = await getState(db, {
-    state: (state as TaskState | null) ?? undefined,
-    holder: str(args, "holder") ?? undefined,
-    task_id: str(args, "task_id") ?? undefined,
-    limit: int(args, "limit", 50) ?? 50,
-  });
+/** What a session starts with is capped, so it can't grow until it crowds out the work. */
+const SESSION_START_BUDGET = 12000;
+const BUDGET_MIN = 2000;
+const BUDGET_MAX = 50000;
+
+type StateView = Awaited<ReturnType<typeof getState>>;
+type Section = "handoffs" | "decisions" | "approved" | "proposals" | "tasks";
+/** What to leave out first when the answer is over budget, and how many of each to keep. The newest handoff always stays. */
+const DROP_ORDER: [Section, number][] = [["handoffs", 1], ["decisions", 0], ["approved", 0], ["proposals", 0], ["tasks", 0]];
+
+function renderState(view: StateView, dropped: Partial<Record<Section, number>>): string {
   const held: Record<string, unknown> = {};
-  const text = render({
+  const left = Object.entries(dropped).filter(([, n]) => n);
+  return render({
     note: NOT_PERMISSION,
+    ...(left.length ? { left_out: { note: "Over the size limit: the oldest of these were left out. They are still in the log: get_events reads them.", counts: Object.fromEntries(left) } } : {}),
     tasks: view.tasks.map((t) => splitTask(t, held)),
     handoffs: view.handoffs.map((h) => splitItem(h, held)),
     decisions: view.decisions.map((d) => splitItem(d, held)),
@@ -554,6 +559,33 @@ async function getStateTool(ctx: ToolContext, args: Args): Promise<string> {
     }),
     last_seq: view.last_seq,
   }, held);
+}
+
+async function getStateTool(ctx: ToolContext, args: Args): Promise<string> {
+  const format = str(args, "format") ?? "json";
+  if (format !== "json" && format !== "session_start_hook") throw new ToolError("format must be json or session_start_hook");
+  const state = str(args, "state");
+  if (state && !(TASK_STATES as readonly string[]).includes(state)) throw new ToolError(`state must be one of ${TASK_STATES.join(", ")}`);
+  const given = int(args, "max_chars");
+  if (given !== null && (given < BUDGET_MIN || given > BUDGET_MAX)) throw new ToolError(`max_chars must be between ${BUDGET_MIN} and ${BUDGET_MAX}`);
+  const budget = given ?? (format === "session_start_hook" ? SESSION_START_BUDGET : null);
+  const db = memDb(ctx);
+  let view = await getState(db, {
+    state: (state as TaskState | null) ?? undefined,
+    holder: str(args, "holder") ?? undefined,
+    task_id: str(args, "task_id") ?? undefined,
+    limit: int(args, "limit", 50) ?? 50,
+  });
+  const dropped: Partial<Record<Section, number>> = {};
+  let text = renderState(view, dropped);
+  while (budget !== null && text.length > budget) {
+    const next = DROP_ORDER.find(([section, keep]) => view[section].length > keep);
+    if (!next) break;
+    const [section] = next;
+    view = { ...view, [section]: view[section].slice(0, -1) };
+    dropped[section] = (dropped[section] ?? 0) + 1;
+    text = renderState(view, dropped);
+  }
   if (format === "json") return text;
   // Claude Code puts an mcp_tool hook's answer in the session's context only through this field
   // (plain output is kept in the transcript, not shown to the model). Markers stay inside it.
